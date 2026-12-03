@@ -51,3 +51,5 @@ erDiagram
 ```
 
 O modelo contém as tabelas de negócio da planilha e mantém apenas `sessions` e `notifications` como tabelas técnicas adicionais. O catálogo `STATUS` é compartilhado entre as entidades que possuem campo de status.
+
+`USUARIO.foto_caminho` armazena o caminho relativo da foto do usuário; os arquivos ficam em `data/user-photos/`.

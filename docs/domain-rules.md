@@ -15,7 +15,7 @@
 - A clínica define fuso horário e regras semanais de disponibilidade de cada terapeuta.
 - Terapeuta precisa estar habilitado para a terapia selecionada.
 - O horário precisa estar disponível, fora de bloqueios e sem conflito de agenda do paciente ou terapeuta.
-- Reservas e remarcações verificam conflito em transação SQLite imediata.
+- Reservas e remarcações verificam conflito no MariaDB antes de gravar o agendamento.
 - Os instantes de atendimento são armazenados em UTC e comparados segundo o fuso da clínica.
 - O paciente pode agendar para si; a equipe da clínica pode agendar para um paciente da mesma clínica.
 

@@ -1,6 +1,10 @@
 # Modelo de dados do QIConect
 
-O esquema SQLite está definido em `apps/api/src/db/workbook-schema.sql` e segue as abas de entidades e as guias `tiposdedados`, `chaves` e `relacionamentos` de `QIConect_configuracoes.xlsx`. As tabelas de negócio são as tabelas da planilha. As únicas tabelas técnicas adicionais são `sessions` e `notifications`, mantidas por decisão do produto.
+O modelo foi extraído de `apps/api/src/db/workbook-schema.sql` e segue as abas de entidades e as guias `tiposdedados`, `chaves` e `relacionamentos` de `QIConect_configuracoes.xlsx`. As tabelas de negócio são as tabelas da planilha. As únicas tabelas técnicas adicionais são `sessions` e `notifications`, mantidas por decisão do produto. O runtime da API não usa mais SQLite.
+
+A definição ativa para MariaDB está em `apps/api/src/db/mariadb-schema.sql`. Ela cria o banco `qiconect` com as mesmas 29 tabelas, colunas, chaves e relacionamentos, incluindo `USUARIO.foto_caminho` para armazenar o caminho da foto do usuário. Tipos do modelo original são mapeados para tipos MariaDB compatíveis (`INTEGER` para `BIGINT`, `REAL` para `DOUBLE` e textos para `LONGTEXT`; textos usados em chaves ou índices usam `VARCHAR`). Os valores das colunas de data que contêm timestamps são normalizados para UTC em `DATETIME(6)`; datas sem horário usam meia-noite UTC. O e-mail mantém comparação sem distinção entre maiúsculas e minúsculas. A API usa um pool assíncrono MariaDB e não cria ou altera o schema no startup.
+
+Para atualizar bancos já existentes, aplique uma única vez `apps/api/src/db/mariadb-migrations/0011_add_usuario_foto_caminho.sql`. As imagens ficam em `data/user-photos/`, fora das tabelas; `USUARIO.foto_caminho` guarda o caminho relativo.
 
 ## Vínculos principais
 
@@ -13,7 +17,7 @@ O esquema SQLite está definido em `apps/api/src/db/workbook-schema.sql` e segue
 
 ## Migração e preservação de dados
 
-Na primeira inicialização após a remodelagem, a API cria um backup SQLite com o sufixo `before-workbook-remodel`. A migração converte os registros do esquema anterior para as entidades novas, remove as tabelas antigas e registra a versão pelo `PRAGMA user_version`, sem criar uma tabela `schema_migrations`. IDs de sessão em uso são preservados quando os vínculos correspondentes existem. Hashes de senha existentes continuam aceitos durante a transição; as novas contas de desenvolvimento usam o campo `USUARIO.senha` em texto, conforme a decisão temporária para testes.
+Os dados existentes foram copiados do arquivo SQLite para MariaDB antes da migração do runtime, preservando as 29 tabelas e seus campos. A API não executa migração automática nem modifica esse modelo. Hashes de senha existentes continuam aceitos; as novas contas de desenvolvimento usam o campo `USUARIO.senha` em texto, conforme a decisão temporária para testes.
 
 O arquivo de modelo antigo em `docs/qiconect_sqlite_ddl.sql` foi descontinuado. Não execute esse arquivo; use o esquema canônico em `apps/api/src/db/workbook-schema.sql`.
 
@@ -22,4 +26,4 @@ O arquivo de modelo antigo em `docs/qiconect_sqlite_ddl.sql` foi descontinuado. 
 - `TERAPEUTA_DISPONIBILIDADE` permite horários recorrentes e a agenda verifica conflitos existentes. A planilha não contém campos para registrar bloqueios pontuais, motivo ou intervalo de ausência.
 - A planilha não armazena histórico de eventos da agenda nem uma situação de liberação por registro clínico. Essas funções deixam de ter a persistência antiga.
 - O catálogo `STATUS` não possui um estado específico “Concluído”; o atendimento usa os estados listados na planilha.
-- Datas e horários são serializados como texto ISO nos campos declarados `date`/`TIME`, preservando ordenação e leitura pelo SQLite.
+- Os timestamps no MariaDB são armazenados em UTC; campos sem horário permanecem como `DATE`.

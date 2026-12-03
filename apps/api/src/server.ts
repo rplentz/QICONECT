@@ -1,8 +1,10 @@
 import { app } from "./app.js";
 import { env } from "./config/env.js";
+import { db } from "./db/database.js";
 import { seedDemoData } from "./db/seed.js";
 
 try {
+  await db.ping();
   if (env.NODE_ENV === "development") {
     await seedDemoData();
   } else {

@@ -1,11 +1,12 @@
 # QIConect
 
-MVP local da plataforma web de gestão clínica integrativa. O projeto é um monorepo npm com interface React, API Express/TypeScript e persistência SQLite em arquivo. Não é necessário Docker nem um servidor de banco separado.
+MVP local da plataforma web de gestão clínica integrativa. O projeto é um monorepo npm com interface React, API Express/TypeScript e persistência MariaDB.
 
 ## Requisitos
 
 - Node.js 22 ou superior.
 - npm.
+- MariaDB em execução e o schema `qiconect` criado por `apps/api/src/db/mariadb-schema.sql`.
 - Python 3.12, somente para importar planilhas Excel.
 
 ## Iniciar no Windows
@@ -18,13 +19,13 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Se já existir um `.env`, preserve-o; basta confirmar que `DATABASE_PATH=data/qiconect.sqlite` está configurado. A API cria o diretório e o banco automaticamente e aplica migrações pendentes. Em uma base vazia, prepara uma clínica local de desenvolvimento na primeira execução.
+Se já existir um `.env`, preserve-o e configure as variáveis `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER` e `DATABASE_PASSWORD` conforme `.env.example`. Use uma conta de aplicação restrita ao banco `qiconect`, não a conta administradora global. A API valida a conexão ao iniciar; ela não cria nem altera tabelas. Em uma base vazia, prepara uma clínica local de desenvolvimento na primeira execução.
 
 - Interface: `http://localhost:5174`
 - API: `http://localhost:3333/api/v1/health`
-- Banco local: `data/qiconect.sqlite`
+- Banco: MariaDB, schema `qiconect` (porta padrão `3306`)
 
-O frontend encaminha as chamadas `/api` para a API por proxy Vite. O banco contém dados de saúde; mantenha o arquivo local protegido e use somente dados fictícios nesta versão.
+O frontend encaminha as chamadas `/api` para a API por proxy Vite. O banco contém dados de saúde; proteja as credenciais e use somente dados fictícios nesta versão.
 
 ## Importar a planilha de simulação (legado)
 

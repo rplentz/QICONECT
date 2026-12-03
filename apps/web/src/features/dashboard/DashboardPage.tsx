@@ -17,11 +17,20 @@ interface DashboardData {
   appointmentsForDate: Appointment[];
   selectedDate: string;
   lastEncounter: LastEncounter | null;
+  patientAttendances: PatientAttendance[];
   recentPatients: TherapistRecentPatient[];
 }
 
 interface LastEncounter {
   id: string;
+  appointmentId: string | null;
+  attendedAt: string;
+  therapyId: string;
+  therapyName: string;
+}
+
+interface PatientAttendance {
+  encounterId: string;
   appointmentId: string | null;
   attendedAt: string;
   therapyId: string;
@@ -297,6 +306,48 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
           )}
         </article>
       </div>
+      {isPatient && (
+        <section className="panel dashboard-patient-attendances">
+          <div className="panel-heading">
+            <div>
+              <h2>Histórico de atendimentos</h2>
+              <p className="muted">Terapias e datas dos seus atendimentos, do mais recente ao mais antigo.</p>
+            </div>
+            {data && <span className="soft-badge">{data.patientAttendances.length} atendimentos</span>}
+          </div>
+          {!data && loadingAppointments ? (
+            <p className="empty-state">Carregando atendimentos...</p>
+          ) : !data ? null : data.patientAttendances.length === 0 ? (
+            <p className="empty-state">Nenhum atendimento registrado.</p>
+          ) : (
+            <div className="dashboard-patient-attendance-list">
+              {data.patientAttendances.map((attendance) => {
+                const date = formatEncounterDate(attendance.attendedAt, session.activeClinic.timezone);
+                const appointmentId = attendance.appointmentId;
+                return (
+                  <article className="dashboard-patient-attendance-row" key={attendance.encounterId}>
+                    {appointmentId ? (
+                      <button
+                        type="button"
+                        className="dashboard-patient-attendance-date"
+                        aria-label={`Acessar atendimento de ${attendance.therapyName} em ${date}`}
+                        onClick={() => onOpenEncounter(appointmentId)}
+                      >
+                        {date}
+                      </button>
+                    ) : (
+                      <span className="dashboard-patient-attendance-date dashboard-patient-attendance-date-unavailable">
+                        {date}
+                      </span>
+                    )}
+                    <span className="dashboard-patient-attendance-therapy">{attendance.therapyName}</span>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       {isTherapist && data?.therapistStats && <section className="dashboard-therapist-insights">
         <div className="panel-heading dashboard-insights-heading"><div><h2>Indicadores de atendimentos</h2><p className="muted">Resumo do mês e demanda de terapias no ano.</p></div><span className="soft-badge">{data.therapistStats.period}</span></div>
         <div className="dashboard-metric-grid">
@@ -330,75 +381,77 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
           {renderProtocolDetails("Protocolos", "Este atendimento não possui protocolos vinculados.")}
         </section>
       )}
-      <section className="panel">
-        <div className="panel-heading dashboard-agenda-heading">
-          <div>
-            <h2>Atendimentos por data</h2>
-            <p className="muted">Selecione uma data para consultar a agenda e os protocolos de cada terapia.</p>
+      {!isTherapist && !isPatient && (
+        <section className="panel">
+          <div className="panel-heading dashboard-agenda-heading">
+            <div>
+              <h2>Atendimentos por data</h2>
+              <p className="muted">Selecione uma data para consultar a agenda e os protocolos de cada terapia.</p>
+            </div>
+            <label className="dashboard-date-filter">
+              Data da agenda
+              <MaskedInput
+                mask="date"
+                value={dateInput}
+                onValueChange={(value) => {
+                  setDateInput(value);
+                  if (value.includes("-")) {
+                    setSelectedDate(value);
+                    setSelectedProtocol(null);
+                  }
+                }}
+              />
+            </label>
           </div>
-          <label className="dashboard-date-filter">
-            Data da agenda
-            <MaskedInput
-              mask="date"
-              value={dateInput}
-              onValueChange={(value) => {
-                setDateInput(value);
-                if (value.includes("-")) {
-                  setSelectedDate(value);
-                  setSelectedProtocol(null);
-                }
-              }}
-            />
-          </label>
-        </div>
-        {loadingAppointments ? (
-          <p className="empty-state">Carregando agenda...</p>
-        ) : !data || data.appointmentsForDate.length === 0 ? (
-          <p className="empty-state">Nenhum atendimento na agenda para esta data.</p>
-        ) : (
-          <div className="appointment-list">
-            {data.appointmentsForDate.map((appointment) => {
-              const date = formatAppointmentDate(appointment.startsAt, session.activeClinic.timezone);
-              const therapyExpanded =
-                selectedProtocol?.kind === "therapy" && selectedProtocol.id === appointment.therapyId;
-              return (
-                <div className="dashboard-appointment-group" key={appointment.id}>
-                  <article className="appointment-row dashboard-appointment-row">
-                    <div className="appointment-date">
-                      <strong>{date.day}</strong>
-                      <span>{date.month}</span>
-                    </div>
-                    <div className="appointment-main">
-                      <button
-                        type="button"
-                        className="dashboard-therapy-button"
-                        aria-expanded={selectedProtocol?.kind === "therapy" && selectedProtocol.id === appointment.therapyId}
-                        onClick={() => toggleTherapy(appointment.therapyId, appointment.therapyName)}
-                      >
-                        {appointment.therapyName}
-                      </button>
-                      <span className="muted">Terapeuta responsável: {appointment.therapistName}</span>
-                      {session.activeClinic.role !== "PATIENT" && (
-                        <span className="muted">Paciente: {appointment.patientName}</span>
-                      )}
-                    </div>
-                    <span className="appointment-time">{date.full}</span>
-                    <span className={`status-pill status-${appointment.status.toLowerCase()}`}>{statusLabel(appointment.status)}</span>
-                  </article>
-                  {therapyExpanded && (
-                    renderProtocolDetails(
-                      `Protocolos vinculados a ${
-                        selectedProtocol?.kind === "therapy" ? selectedProtocol.name : appointment.therapyName
-                      }`,
-                      "Esta terapia não possui protocolos cadastrados.",
-                    )
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+          {loadingAppointments ? (
+            <p className="empty-state">Carregando agenda...</p>
+          ) : !data || data.appointmentsForDate.length === 0 ? (
+            <p className="empty-state">Nenhum atendimento na agenda para esta data.</p>
+          ) : (
+            <div className="appointment-list">
+              {data.appointmentsForDate.map((appointment) => {
+                const date = formatAppointmentDate(appointment.startsAt, session.activeClinic.timezone);
+                const therapyExpanded =
+                  selectedProtocol?.kind === "therapy" && selectedProtocol.id === appointment.therapyId;
+                return (
+                  <div className="dashboard-appointment-group" key={appointment.id}>
+                    <article className="appointment-row dashboard-appointment-row">
+                      <div className="appointment-date">
+                        <strong>{date.day}</strong>
+                        <span>{date.month}</span>
+                      </div>
+                      <div className="appointment-main">
+                        <button
+                          type="button"
+                          className="dashboard-therapy-button"
+                          aria-expanded={selectedProtocol?.kind === "therapy" && selectedProtocol.id === appointment.therapyId}
+                          onClick={() => toggleTherapy(appointment.therapyId, appointment.therapyName)}
+                        >
+                          {appointment.therapyName}
+                        </button>
+                        <span className="muted">Terapeuta responsável: {appointment.therapistName}</span>
+                        {session.activeClinic.role !== "PATIENT" && (
+                          <span className="muted">Paciente: {appointment.patientName}</span>
+                        )}
+                      </div>
+                      <span className="appointment-time">{date.full}</span>
+                      <span className={`status-pill status-${appointment.status.toLowerCase()}`}>{statusLabel(appointment.status)}</span>
+                    </article>
+                    {therapyExpanded && (
+                      renderProtocolDetails(
+                        `Protocolos vinculados a ${
+                          selectedProtocol?.kind === "therapy" ? selectedProtocol.name : appointment.therapyName
+                        }`,
+                        "Esta terapia não possui protocolos cadastrados.",
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       <div className="notice-card">
         <span className="notice-icon">✦</span>
         <div>

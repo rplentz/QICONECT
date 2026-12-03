@@ -138,7 +138,7 @@ export function App() {
         <span className="nav-section-label">MENU PRINCIPAL</span>
         <nav className="main-nav" aria-label="Navegação principal">
           {navigation.filter((item) => !item.roles || item.roles.includes(session.activeClinic.role)).map((item) => (
-              <button className={`nav-item ${page === item.id ? "nav-item-active" : ""}`} key={item.id} aria-label={item.label} aria-current={page === item.id ? "page" : undefined} onClick={() => { setEncounterPatientId(undefined); setSelectedPatientId(undefined); setPage(item.id); }}>
+              <button type="button" className={`nav-item ${page === item.id ? "nav-item-active" : ""}`} key={item.id} aria-label={item.label} aria-current={page === item.id ? "page" : undefined} onClick={() => { setEncounterPatientId(undefined); setSelectedPatientId(undefined); setPage(item.id); }}>
               <span className="nav-icon" aria-hidden="true">{item.icon}</span>
               <span>{item.label}</span>
               {page === item.id && <span className="nav-indicator" />}
@@ -231,7 +231,8 @@ export function App() {
           {page === "therapies" && <CatalogPage kind="therapy" />}
           {page === "records" && <RecordsPage session={session} />}
           {page === "settings" && session.activeClinic.role !== "PATIENT" && <SettingsPage session={session} />}
-          {activeRegistration && <RegistrationPage resource={activeRegistration.id} session={session} />}
+          {activeRegistration?.id === "agenda" && <AppointmentsPage session={session} adminMode onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
+          {activeRegistration && activeRegistration.id !== "agenda" && <RegistrationPage resource={activeRegistration.id} session={session} />}
         </main>
       </div>
     </div>

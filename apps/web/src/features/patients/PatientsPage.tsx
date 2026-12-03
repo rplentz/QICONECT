@@ -15,8 +15,26 @@ interface PatientsPageProps {
 const emptyForm = { fullName: "", email: "", phone: "", password: "", birthDate: "", cpf: "" };
 const emptyUpdateForm = { fullName: "", email: "", phone: "", birthDate: "", cpf: "" };
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string"
+      ? resolve(reader.result)
+      : reject(new Error("Não foi possível ler a foto selecionada."));
+    reader.onerror = () => reject(reader.error ?? new Error("Não foi possível ler a foto selecionada."));
+    reader.readAsDataURL(file);
+  });
+}
+
 function displayPhone(value: string | null | undefined) {
   return value ? formatPhone(value) : "—";
+}
+
+function formatBirthDate(value: string | null | undefined) {
+  const datePart = value?.slice(0, 10);
+  if (!datePart) return "—";
+  const date = new Date(`${datePart}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("pt-BR").format(date);
 }
 
 export function PatientsPage({ session, selectedPatientId, onSelectPatient, onClearSelection, onOpenEncounters, onOpenEncounter, title }: PatientsPageProps) {
@@ -27,10 +45,24 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [updateForm, setUpdateForm] = useState(emptyUpdateForm);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoLoadError, setPhotoLoadError] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const canManage = session.activeClinic.role !== "PATIENT";
   const selectedPatient = patients.find((patient) => patient.id === selectedPatientId);
+
+  useEffect(() => {
+    if (!photoFile) {
+      setPhotoPreview(null);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(photoFile);
+    setPhotoPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [photoFile]);
 
   async function loadPatients(searchTerm = search) {
     const query = searchTerm ? `?search=${encodeURIComponent(searchTerm)}` : "";
@@ -97,6 +129,30 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
     }
   }
 
+  async function savePatientPhoto() {
+    if (!photoFile) return;
+    setPhotoSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const dataUrl = await readFileAsDataUrl(photoFile);
+      const result = await apiRequest<{ photoUrl: string }>("/patients/me/photo", {
+        method: "PUT",
+        body: JSON.stringify({ dataUrl }),
+      });
+      setPhotoLoadError(false);
+      setPatients((current) => current.map((patient, index) =>
+        index === 0 ? { ...patient, photoUrl: result.photoUrl } : patient,
+      ));
+      setPhotoFile(null);
+      setSuccess("Foto do cadastro atualizada.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível salvar a foto.");
+    } finally {
+      setPhotoSaving(false);
+    }
+  }
+
   return (
     <div className="page-content">
       <div className="page-heading">
@@ -126,7 +182,7 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
             <div><span className="field-hint">E-mail</span><p>{selectedPatient.email}</p></div>
             <div><span className="field-hint">Telefone</span><p>{displayPhone(selectedPatient.phone)}</p></div>
             <div><span className="field-hint">CPF</span><p>{selectedPatient.cpf ? formatCpf(selectedPatient.cpf) : "—"}</p></div>
-            <div><span className="field-hint">Nascimento</span><p>{selectedPatient.birthDate ? new Intl.DateTimeFormat("pt-BR").format(new Date(`${selectedPatient.birthDate}T12:00:00`)) : "—"}</p></div>
+            <div><span className="field-hint">Nascimento</span><p>{formatBirthDate(selectedPatient.birthDate)}</p></div>
             <div><span className="field-hint">Último atendimento</span><p>{selectedPatient.lastAppointmentAt ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedPatient.lastAppointmentAt)) : "Nenhum atendimento"}</p></div>
           </div>
           {canManage && <button className="button button-secondary" onClick={() => onOpenEncounters(selectedPatient.id)}>Ver atendimentos</button>}
@@ -141,7 +197,7 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
           <button type="button" className="button button-secondary" onClick={() => onOpenEncounter(item.appointmentId)}>Acessar atendimento</button>
         </article>)}</div>}
       </section>}
-      {!canManage && patients[0] ? (
+      {!canManage ? (
         <section className="panel profile-update-panel">
           <div className="panel-heading">
             <div>
@@ -151,13 +207,58 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
           </div>
           <form onSubmit={submitUpdateRequest}>
             <p className="field-hint">Os dados atuais são somente leitura. Preencha apenas os campos que deseja solicitar.</p>
+            {!patients[0] && <p className="field-hint">Nome e e-mail exibidos abaixo vêm da sua conta; os demais dados atuais não estão disponíveis.</p>}
+            <section className="therapist-photo-editor">
+              <div className="therapist-photo-preview">
+                <span aria-hidden="true">{(patients[0]?.fullName ?? session.user.fullName).split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase()}</span>
+                {(photoPreview ?? patients[0]?.photoUrl) && (
+                  <img
+                    src={photoPreview ?? patients[0]?.photoUrl ?? ""}
+                    alt={`Foto de ${patients[0]?.fullName ?? session.user.fullName}`}
+                    onLoad={() => setPhotoLoadError(false)}
+                    onError={() => setPhotoLoadError(true)}
+                  />
+                )}
+              </div>
+              <div>
+                <strong>Foto do perfil</strong>
+                <p className="muted">PNG, JPEG ou WebP; máximo de 5 MB.</p>
+                {!photoPreview && !patients[0]?.photoUrl && <p className="field-hint">Nenhuma foto está salva neste cadastro. Selecione e salve uma imagem.</p>}
+                {photoLoadError && <p className="field-hint">Não foi possível carregar a foto salva. Selecione uma nova imagem para substituí-la.</p>}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    event.currentTarget.value = "";
+                    setError("");
+                    setPhotoLoadError(false);
+                    if (file && file.size > 5 * 1024 * 1024) {
+                      setPhotoFile(null);
+                      setError("A foto deve ter no máximo 5 MB.");
+                      return;
+                    }
+                    if (file && !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+                      setPhotoFile(null);
+                      setError("Selecione uma imagem PNG, JPEG ou WebP.");
+                      return;
+                    }
+                    setPhotoFile(file);
+                  }}
+                />
+                {photoFile && <small>{photoFile.name}</small>}
+                <button type="button" className="button button-secondary" disabled={!photoFile || photoSaving} onClick={() => void savePatientPhoto()}>
+                  {photoSaving ? "Enviando foto..." : "Salvar foto"}
+                </button>
+              </div>
+            </section>
             <div className="profile-update-grid">
               <div className="profile-update-heading"><strong>Dados atuais</strong><strong>Nova informação</strong></div>
-              <div className="profile-update-row"><label>Nome completo<input readOnly value={patients[0].fullName} /></label><label>Nome completo<input value={updateForm.fullName} onChange={(event) => setUpdateForm({ ...updateForm, fullName: event.target.value })} placeholder="Informe o novo nome" /></label></div>
-              <div className="profile-update-row"><label>E-mail<input readOnly value={patients[0].email} /></label><label>E-mail<input type="email" value={updateForm.email} onChange={(event) => setUpdateForm({ ...updateForm, email: event.target.value })} placeholder="Informe o novo e-mail" /></label></div>
-              <div className="profile-update-row"><label>Telefone<input readOnly value={displayPhone(patients[0].phone)} /></label><label>Telefone<MaskedInput mask="phone" value={updateForm.phone} onValueChange={(value) => setUpdateForm({ ...updateForm, phone: value })} /></label></div>
-              <div className="profile-update-row"><label>CPF<input readOnly value={patients[0].cpf ? formatCpf(patients[0].cpf) : ""} /></label><label>CPF<MaskedInput mask="cpf" value={updateForm.cpf} onValueChange={(value) => setUpdateForm({ ...updateForm, cpf: value })} /></label></div>
-              <div className="profile-update-row"><label>Data de nascimento<input readOnly value={patients[0].birthDate ? new Intl.DateTimeFormat("pt-BR").format(new Date(`${patients[0].birthDate}T12:00:00`)) : ""} /></label><label>Data de nascimento<MaskedInput mask="date" value={updateForm.birthDate} onValueChange={(value) => setUpdateForm({ ...updateForm, birthDate: value })} /></label></div>
+              <div className="profile-update-row"><label>Nome completo<input readOnly value={patients[0]?.fullName ?? session.user.fullName} /></label><label>Nome completo<input value={updateForm.fullName} onChange={(event) => setUpdateForm({ ...updateForm, fullName: event.target.value })} placeholder="Informe o novo nome" /></label></div>
+              <div className="profile-update-row"><label>E-mail<input readOnly value={patients[0]?.email ?? session.user.email} /></label><label>E-mail<input type="email" value={updateForm.email} onChange={(event) => setUpdateForm({ ...updateForm, email: event.target.value })} placeholder="Informe o novo e-mail" /></label></div>
+              <div className="profile-update-row"><label>Telefone<input readOnly value={displayPhone(patients[0]?.phone)} /></label><label>Telefone<MaskedInput mask="phone" value={updateForm.phone} onValueChange={(value) => setUpdateForm({ ...updateForm, phone: value })} /></label></div>
+              <div className="profile-update-row"><label>CPF<input readOnly value={patients[0]?.cpf ? formatCpf(patients[0].cpf) : ""} /></label><label>CPF<MaskedInput mask="cpf" value={updateForm.cpf} onValueChange={(value) => setUpdateForm({ ...updateForm, cpf: value })} /></label></div>
+              <div className="profile-update-row"><label>Data de nascimento<input readOnly value={formatBirthDate(patients[0]?.birthDate)} /></label><label>Data de nascimento<MaskedInput mask="date" value={updateForm.birthDate} onValueChange={(value) => setUpdateForm({ ...updateForm, birthDate: value })} /></label></div>
             </div>
             <div className="encounter-form-actions"><button className="button button-primary">Salvar alterações</button></div>
           </form>

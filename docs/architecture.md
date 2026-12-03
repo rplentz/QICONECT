@@ -4,20 +4,20 @@
 
 - Interface: React, TypeScript e Vite.
 - API: Express 5, TypeScript e Zod.
-- Persistência: SQLite por `better-sqlite3`.
-- Esquema canônico: `apps/api/src/db/workbook-schema.sql`, derivado da planilha de configurações.
-- O versionamento do esquema usa `PRAGMA user_version`; não há tabela de migrações no modelo ativo.
+- Persistência: MariaDB por pool assíncrono `mysql2`.
+- Esquema ativo: `apps/api/src/db/mariadb-schema.sql`, derivado do modelo da planilha e sem entidades ou campos adicionais.
+- A API valida a conexão no startup e não executa DDL ou migrações de esquema.
 
 ## Aplicações
 
 ```text
-apps/api/src/db/         Esquema, migração e dados de desenvolvimento
+apps/api/src/db/         Esquema MariaDB, conexão e dados de desenvolvimento
 apps/api/src/middleware/ Autenticação e autorização
 apps/api/src/routes/     Login, cadastros, pacientes, agenda e prontuário
 apps/api/src/services/   Contas e notificações pendentes
 apps/web/src/features/   Login, painel, agenda, cadastros e prontuário
 packages/contracts/      Regra compartilhada de cancelamento
-data/                    Banco SQLite local e arquivos enviados
+data/                    Arquivos enviados
 ```
 
 ## Clínica e perfil
@@ -39,4 +39,4 @@ data/                    Banco SQLite local e arquivos enviados
 
 ## Migração do modelo
 
-Na primeira inicialização após a mudança, a API cria um backup do banco anterior, converte os dados com relações correspondentes e remove as tabelas antigas fora do modelo atualizado. Consulte [modelo-base-dados.md](./modelo-base-dados.md) para os limites do esquema.
+O esquema MariaDB e a cópia inicial dos dados são preparados fora do startup da API. Consulte [modelo-base-dados.md](./modelo-base-dados.md) para os limites do esquema e para a correspondência de tipos.

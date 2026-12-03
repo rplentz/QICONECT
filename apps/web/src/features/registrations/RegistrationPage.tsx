@@ -1,8 +1,19 @@
 import { RescheduleDialog } from "../appointments/RescheduleDialog.js";
 import { MaskedInput } from "../../lib/masked-input.js";
 import { useEffect, useState, type FormEvent } from "react";
-import logoImage from "../../../../../Documentacao/Logotipo Qi Conecta Luminoso.png";
+import bannerImage from "../../../../../Documentacao/banner1.png";
 import { ApiError, apiRequest, type Session } from "../../lib/api.js";
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string"
+      ? resolve(reader.result)
+      : reject(new Error("Não foi possível ler a foto selecionada."));
+    reader.onerror = () => reject(reader.error ?? new Error("Não foi possível ler a foto selecionada."));
+    reader.readAsDataURL(file);
+  });
+}
 
 export type RegistrationId =
   | "clinic"
@@ -371,6 +382,8 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
   const [options, setOptions] = useState<RegistrationOptions>({});
   const [archivedClinics, setArchivedClinics] = useState<Array<{ id: string; name: string }>>([]);
   const [form, setForm] = useState<Record<string, string | boolean | string[]>>(() => initialForm(resource));
+  const [therapistPhoto, setTherapistPhoto] = useState<File | null>(null);
+  const [therapistPhotoPreview, setTherapistPhotoPreview] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedProtocolId, setSelectedProtocolId] = useState("");
   const [error, setError] = useState("");
@@ -379,6 +392,16 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!therapistPhoto) {
+      setTherapistPhotoPreview(null);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(therapistPhoto);
+    setTherapistPhotoPreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [therapistPhoto]);
 
   async function load() {
     const archivedClinicsRequest = resource === "clinic"
@@ -407,6 +430,7 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
     setEditingId(null);
     setSelectedProtocolId("");
     setForm(initialForm(resource));
+    setTherapistPhoto(null);
     setArchivedClinics([]);
     const archivedClinicsRequest = resource === "clinic"
       ? apiRequest<{ clinics: Array<{ id: string; name: string }> }>("/registrations/archived-clinics")
@@ -436,12 +460,14 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
   function startCreate() {
     setEditingId(null);
     setForm(initialForm(resource));
+    setTherapistPhoto(null);
     setError("");
     setNotice("");
   }
 
   function startEdit(record: RegistrationRecord) {
     setEditingId(record.id);
+    setTherapistPhoto(null);
     setForm(Object.fromEntries(definition.fields.map((field) => [
       field.name,
       field.name === "password" ? "" : toFormValue(field, record[field.name]),
@@ -475,6 +501,9 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
         } else {
           body[field.name] = value;
         }
+      }
+      if (["therapist", "user", "patient"].includes(resource) && therapistPhoto) {
+        body.photoDataUrl = await readFileAsDataUrl(therapistPhoto);
       }
 
       if (resource === "agenda") {
@@ -511,6 +540,7 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
       if (resource === "protocol" && response.id) setSelectedProtocolId(response.id);
       if (resource !== "clinic" && !editingId) setForm(initialForm(resource));
       if (resource !== "clinic") setEditingId(null);
+      if (resource === "therapist") setTherapistPhoto(null);
       await load();
     } catch (reason) {
       setError(actionErrorMessage(reason));
@@ -606,12 +636,7 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
         void appointmentAction(rescheduling, startsAt);
       }} />}
       <header className="registration-brand">
-        <img src={logoImage} alt="QIConect" />
-        <div className="registration-brand-copy">
-          <strong>QIConect</strong>
-          <span>CADASTROS DA CLÍNICA</span>
-        </div>
-        <div className="brand-spectrum" aria-hidden="true"><span /><span /><span /></div>
+        <img src={bannerImage} alt="QI Conecta — Conectando terapeutas, harmonizando vidas" />
       </header>
       <div className="page-heading registration-heading">
         <div>
@@ -643,6 +668,41 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
             {resource === "clinic" ? "Nova clínica" : "Limpar formulário"}
           </button>
         </div>
+        {["therapist", "user", "patient"].includes(resource) && (
+          <section className="therapist-photo-editor">
+            <div className="therapist-photo-preview">
+              <span aria-hidden="true">
+                {String(form.fullName ?? "").split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase() || (resource === "patient" ? "P" : resource === "therapist" ? "T" : "U")}
+              </span>
+              {therapistPhotoPreview && <img src={therapistPhotoPreview} alt="Pré-visualização da foto selecionada" />}
+            </div>
+            <div>
+              <strong>{resource === "therapist" ? "Foto do terapeuta (opcional)" : resource === "patient" ? "Foto do paciente (opcional)" : "Foto do usuário (opcional)"}</strong>
+              <p className="muted">PNG, JPEG ou WebP; máximo de 5 MB. A foto será salva junto com o cadastro.</p>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  event.currentTarget.value = "";
+                  setError("");
+                  if (file && file.size > 5 * 1024 * 1024) {
+                    setTherapistPhoto(null);
+                    setError("A foto deve ter no máximo 5 MB.");
+                    return;
+                  }
+                  if (file && !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+                    setTherapistPhoto(null);
+                    setError("Selecione uma imagem PNG, JPEG ou WebP.");
+                    return;
+                  }
+                  setTherapistPhoto(file);
+                }}
+              />
+              {therapistPhoto && <small>{therapistPhoto.name}</small>}
+            </div>
+          </section>
+        )}
         <div className="form-grid">
           {fields.map((field) => {
             const value = form[field.name] ?? "";
@@ -663,21 +723,24 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
                   <legend>{field.label}</legend>
                   {choices.length === 0 ? <span className="muted">Nenhuma opção ativa.</span> : (
                     <div className="checkbox-grid">
-                      {choices.map((option) => (
-                        <label className="checkbox-option" key={option.value}>
-                          <input
-                            type="checkbox"
-                            checked={selected.includes(option.value)}
-                            onChange={(event) => setForm({
-                              ...form,
-                              [field.name]: event.target.checked
-                                ? [...selected, option.value]
-                                : selected.filter((item) => item !== option.value),
-                            })}
-                          />
-                          {option.label}
-                        </label>
-                      ))}
+                      {choices.map((option) => {
+                        const optionValue = String(option.value);
+                        return (
+                          <label className="checkbox-option" key={optionValue}>
+                            <input
+                              type="checkbox"
+                              checked={selected.includes(optionValue)}
+                              onChange={(event) => setForm({
+                                ...form,
+                                [field.name]: event.target.checked
+                                  ? [...selected, optionValue]
+                                  : selected.filter((item) => item !== optionValue),
+                              })}
+                            />
+                            {option.label}
+                          </label>
+                        );
+                      })}
                     </div>
                   )}
                 </fieldset>

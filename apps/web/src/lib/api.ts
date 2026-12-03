@@ -49,6 +49,7 @@ export interface Patient {
   birthDate: string | null;
   cpf?: string | null;
   lastAppointmentAt?: string | null;
+  photoUrl?: string | null;
 }
 
 export interface Therapist {
@@ -56,6 +57,8 @@ export interface Therapist {
   fullName: string;
   email: string;
   professionalRegistration: string | null;
+  photoUrl: string | null;
+  therapyIds?: string[];
 }
 
 export interface Therapy {
@@ -84,6 +87,7 @@ export interface ClinicalRecord {
   id: string;
   patientId?: string;
   patientName?: string;
+  attendanceAt?: string | null;
   type: "ANAMNESIS" | "DIAGNOSIS" | "PROTOCOL" | "EVOLUTION";
   title: string;
   content: Record<string, unknown>;
