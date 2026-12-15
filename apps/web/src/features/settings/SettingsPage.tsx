@@ -24,6 +24,7 @@ const weekdays = [
 export function SettingsPage({ session }: SettingsPageProps) {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [mySpecialties, setMySpecialties] = useState<TherapistSpecialty[]>([]);
+  const [specialtyStatusAvailable, setSpecialtyStatusAvailable] = useState(false);
   const [therapies, setTherapies] = useState<Therapy[]>([]);
   const [therapists, setTherapists] = useState<Therapist[]>([]);
   const [availabilities, setAvailabilities] = useState<Availability[]>([]);
@@ -52,8 +53,9 @@ export function SettingsPage({ session }: SettingsPageProps) {
   async function load() {
     const [catalog, therapistResult] = await Promise.all([
       apiRequest<{ specialties: Specialty[]; therapies: Therapy[] }>("/catalog"),
-      apiRequest<{ therapists: Therapist[] }>("/therapists"),
+      apiRequest<{ therapists: Therapist[]; specialtyStatusAvailable: boolean }>("/therapists"),
     ]);
+    setSpecialtyStatusAvailable(therapistResult.specialtyStatusAvailable);
     const current = !isAdmin
       ? therapistResult.therapists.find((item) => item.email === session.user.email)
       : undefined;
@@ -209,12 +211,13 @@ export function SettingsPage({ session }: SettingsPageProps) {
       </section>
       {!isAdmin && <section className="panel">
         <div className="panel-heading"><div><h2>Minhas especialidades</h2><p className="muted">Você pode pausar uma especialidade temporariamente e reativá-la quando quiser.</p></div></div>
+        {!specialtyStatusAvailable && <p className="muted">A pausa será habilitada após a atualização pendente do banco de dados.</p>}
         <div className="table-wrap">
           <table><thead><tr><th>Especialidade</th><th>Status</th><th>Ação</th></tr></thead>
             <tbody>{mySpecialties.map((item) => <tr key={item.id}>
               <td><strong>{item.name}</strong></td>
               <td><span className={`status-pill status-${item.active ? "active" : "cancelled"}`}>{item.active ? "Ativa" : "Inativa"}</span></td>
-              <td><button type="button" className="button button-secondary" disabled={updatingSpecialtyId !== null} onClick={() => void toggleSpecialty(item)}>
+              <td><button type="button" className="button button-secondary" disabled={!specialtyStatusAvailable || updatingSpecialtyId !== null} onClick={() => void toggleSpecialty(item)}>
                 {updatingSpecialtyId === item.id ? "Salvando..." : item.active ? "Inativar temporariamente" : "Reativar"}
               </button></td>
             </tr>)}</tbody>

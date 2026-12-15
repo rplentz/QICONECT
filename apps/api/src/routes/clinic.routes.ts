@@ -8,9 +8,17 @@ import { HttpError } from "../utils/http-error.js";
 
 export const clinicRouter = Router();
 const statusLabel = (id: number) => ({ 1: "ACTIVE", 2: "INACTIVE", 3: "CONFIRMED", 4: "CANCELLED", 5: "RESCHEDULED", 6: "WAITING", 7: "IN_PROGRESS", 8: "PAID" } as Record<number, string>)[id] ?? "WAITING";
+async function hasTherapistSpecialtyStatusColumn(): Promise<boolean> {
+  const column = await db.first(
+    "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='TERAPEUTA_ESPECIALIDADE' AND COLUMN_NAME='status'",
+  ) as { count: number };
+  return Number(column.count) > 0;
+}
 
 clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
   const auth = getAuth(request);
+  const specialtyStatusAvailable = await hasTherapistSpecialtyStatusColumn();
+  const activeSpecialtyFilter = specialtyStatusAvailable ? "AND link.status=1" : "";
   const patient = auth.role === "PATIENT"
     ? await db.first("SELECT id FROM PACIENTE WHERE usuario_id=? AND clinica_id=?", [Number(auth.userId), Number(auth.clinicId)]) as { id: number } | undefined
     : undefined;
@@ -108,7 +116,7 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
         JOIN TERAPIA therapy ON therapy.especialidade_id=specialty.id AND therapy.status=1
         JOIN USUARIO_CLINICA uc ON uc.clinica_id=link.clinica_id AND uc.perfil_id=3 AND uc.status=1
         JOIN TERAPEUTA therapist ON therapist.id=link.terapeuta_id AND therapist.usuario_id=uc.usuario_id
-        WHERE link.clinica_id=? AND link.status=1`, [Number(auth.clinicId)]) as Promise<{ count: number }>,
+        WHERE link.clinica_id=? ${activeSpecialtyFilter}`, [Number(auth.clinicId)]) as Promise<{ count: number }>,
       db.first(`SELECT COUNT(*) AS count FROM DIAGNOSTICO d JOIN PACIENTE p ON p.id=d.paciente_id WHERE p.clinica_id=?`,
         [Number(auth.clinicId)]) as Promise<{ count: number }>,
       db.query(`SELECT DATE_FORMAT(a.dt_atend,'%Y-%m') AS month,COUNT(*) AS appointments
@@ -295,8 +303,10 @@ clinicRouter.get("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
       [Number(auth.userId)],
     ) as Record<string, any> | undefined;
     if (!therapist) throw new HttpError(404, "THERAPIST_NOT_FOUND", "Cadastro de terapeuta não encontrado.");
+    const specialtyStatusAvailable = await hasTherapistSpecialtyStatusColumn();
+    const specialtyStatusExpression = specialtyStatusAvailable ? "te.status" : "1";
     const specialties = await db.query(
-      `SELECT CAST(e.id AS CHAR) AS id,e.nome AS name,CASE WHEN te.status=1 THEN 1 ELSE 0 END AS active
+      `SELECT CAST(e.id AS CHAR) AS id,e.nome AS name,CASE WHEN ${specialtyStatusExpression}=1 THEN 1 ELSE 0 END AS active
        FROM TERAPEUTA_ESPECIALIDADE te JOIN ESPECIALIDADE e ON e.id=te.especialidade_id
        WHERE te.terapeuta_id=? AND te.clinica_id=? ORDER BY e.nome`,
       [therapist.id, Number(auth.clinicId)],
@@ -318,6 +328,9 @@ clinicRouter.get("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
 clinicRouter.patch("/therapist-profile/specialties/:specialtyId", requireAuth, requireRole("THERAPIST"), async (request, response, next) => {
   try {
     const auth = getAuth(request);
+    if (!await hasTherapistSpecialtyStatusColumn()) {
+      throw new HttpError(503, "SPECIALTY_STATUS_MIGRATION_REQUIRED", "A migração de status das especialidades ainda não foi aplicada ao banco.");
+    }
     const specialtyId = z.coerce.number().int().positive().parse(request.params.specialtyId);
     const { active } = z.object({ active: z.boolean() }).parse(request.body);
     const therapist = await db.first("SELECT id FROM TERAPEUTA WHERE usuario_id=?", [Number(auth.userId)]) as { id: number } | undefined;
@@ -471,6 +484,9 @@ clinicRouter.put("/therapies/:therapyId", requireAuth, requireRole("THERAPIST"),
 
 clinicRouter.get("/therapists", requireAuth, async (request, response) => {
   const auth = getAuth(request);
+  const specialtyStatusAvailable = await hasTherapistSpecialtyStatusColumn();
+  const specialtyStatusExpression = specialtyStatusAvailable ? "te.status" : "1";
+  const activeSpecialtyFilter = specialtyStatusAvailable ? "AND te.status=1" : "";
   const userPhoneColumn = await db.first(
     "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='USUARIO' AND COLUMN_NAME='telefone'",
   ) as { count: number };
@@ -487,11 +503,11 @@ clinicRouter.get("/therapists", requireAuth, async (request, response) => {
      FROM TERAPEUTA_ESPECIALIDADE te
      JOIN ESPECIALIDADE e ON e.id=te.especialidade_id AND e.status=1
      JOIN TERAPIA t ON t.especialidade_id=e.id AND t.status=1
-     WHERE te.clinica_id=? AND te.status=1`,
+     WHERE te.clinica_id=? ${activeSpecialtyFilter}`,
     [Number(auth.clinicId)],
   ) as Array<{ therapistId: string; therapyId: string }>;
   const specialtyLinks = await db.query(
-    `SELECT CAST(te.terapeuta_id AS CHAR) AS therapistId,CAST(e.id AS CHAR) AS id,e.nome AS name,te.status
+    `SELECT CAST(te.terapeuta_id AS CHAR) AS therapistId,CAST(e.id AS CHAR) AS id,e.nome AS name,${specialtyStatusExpression} AS status
      FROM TERAPEUTA_ESPECIALIDADE te JOIN ESPECIALIDADE e ON e.id=te.especialidade_id
      WHERE te.clinica_id=?`,
     [Number(auth.clinicId)],
@@ -509,6 +525,7 @@ clinicRouter.get("/therapists", requireAuth, async (request, response) => {
     specialtiesByTherapist.set(link.therapistId, specialties);
   }
   response.json({
+    specialtyStatusAvailable,
     therapists: therapists.map((therapist) => ({
       id: therapist.id,
       fullName: therapist.fullName,

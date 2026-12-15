@@ -23,6 +23,12 @@ async function hasUserPhoneColumn(): Promise<boolean> {
   ) as { count: number };
   return Number(column.count) > 0;
 }
+async function hasTherapistSpecialtyStatusColumn(): Promise<boolean> {
+  const column = await db.first(
+    "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='TERAPEUTA_ESPECIALIDADE' AND COLUMN_NAME='status'",
+  ) as { count: number };
+  return Number(column.count) > 0;
+}
 const select = `SELECT a.id,CAST(a.paciente_id AS CHAR) AS patientId,CAST(a.terapeuta_id AS CHAR) AS therapistId,
   CAST(a.terapia_id AS CHAR) AS therapyId,a.dt_inicio AS startsAt,a.dt_fim AS endsAt,s.nome AS statusName,a.status,
   a.paciente_id,a.terapeuta_id,a.terapia_id,
@@ -135,8 +141,10 @@ appointmentRouter.get("/appointments/available-slots", requireAuth, async (reque
       [input.therapyId],
     ) as { durationMinutes: number; specialtyId: number } | undefined;
     if (!therapy) throw new HttpError(404, "THERAPY_NOT_FOUND", "Terapia não encontrada.");
+    const specialtyStatusAvailable = await hasTherapistSpecialtyStatusColumn();
+    const activeSpecialtyFilter = specialtyStatusAvailable ? " AND status=1" : "";
     const therapistOffersTherapy = await db.first(
-      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=? AND status=1",
+      `SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=?${activeSpecialtyFilter}`,
       [therapist.id, therapy.specialtyId, clinicId],
     );
     if (!therapistOffersTherapy) throw new HttpError(409, "THERAPY_NOT_ASSIGNED", "Esta terapia não está vinculada ao terapeuta selecionado.");
@@ -146,7 +154,7 @@ appointmentRouter.get("/appointments/available-slots", requireAuth, async (reque
         d.hr_ini AS startsAt,d.hr_fim AS endsAt
        FROM TERAPEUTA_DISPONIBILIDADE d
        JOIN TERAPEUTA t ON t.usuario_id=d.usuario_id
-       JOIN TERAPEUTA_ESPECIALIDADE te ON te.terapeuta_id=t.id AND te.clinica_id=d.clinica_id AND te.status=1
+       JOIN TERAPEUTA_ESPECIALIDADE te ON te.terapeuta_id=t.id AND te.clinica_id=d.clinica_id${specialtyStatusAvailable ? " AND te.status=1" : ""}
        JOIN USUARIO_CLINICA uc ON uc.usuario_id=t.usuario_id AND uc.clinica_id=d.clinica_id
          AND uc.perfil_id=3 AND uc.status=1
        WHERE d.clinica_id=? AND t.id=? AND te.especialidade_id=?
@@ -243,8 +251,10 @@ appointmentRouter.post("/appointments", requireAuth, async (request, response, n
       [input.therapyId],
     ) as { duracao_min: number; specialtyId: number } | undefined;
     if (!therapy) throw new HttpError(404, "THERAPY_NOT_FOUND", "Terapia não encontrada.");
+    const specialtyStatusAvailable = await hasTherapistSpecialtyStatusColumn();
+    const activeSpecialtyFilter = specialtyStatusAvailable ? " AND status=1" : "";
     const therapistOffersTherapy = await db.first(
-      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=? AND status=1",
+      `SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=?${activeSpecialtyFilter}`,
       [therapist.id, therapy.specialtyId, Number(auth.clinicId)],
     );
     if (!therapistOffersTherapy) throw new HttpError(409, "THERAPY_NOT_ASSIGNED", "Esta terapia não está vinculada ao terapeuta selecionado.");
