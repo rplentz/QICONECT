@@ -16,7 +16,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-export function TherapistProfilePage({ session }: { session: Session }) {
+export function TherapistProfilePage({ session, onPhotoSaved }: { session: Session; onPhotoSaved?: (photoUrl: string) => void }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -46,6 +46,7 @@ export function TherapistProfilePage({ session }: { session: Session }) {
         body: JSON.stringify({ dataUrl }),
       });
       setProfile((current) => current ? { ...current, photoUrl: result.photoUrl } : current);
+      onPhotoSaved?.(result.photoUrl);
       setPhotoFile(null);
       setNotice("Foto do perfil atualizada.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível salvar a foto."); }

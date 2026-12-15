@@ -31,10 +31,6 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <div className="brand-glow brand-glow-blue" />
           <div className="brand-glow brand-glow-red" />
           <img className="login-logo" src={logoImage} alt="QIConect" />
-          <h2 className="login-slogan">
-            <span>Conectando terapeutas</span>
-            <span>Harmonizando vidas</span>
-          </h2>
           <div className="brand-spectrum" aria-hidden="true"><span /><span /><span /></div>
         </div>
         <section className="login-card" aria-labelledby="login-title">

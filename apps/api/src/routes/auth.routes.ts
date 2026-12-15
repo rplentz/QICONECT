@@ -74,8 +74,28 @@ authRouter.get("/me", requireAuth, async (request, response) => {
      WHERE uc.usuario_id=? AND uc.status=1 AND c.status=1 ORDER BY c.nome`,
     [auth.userId],
   ) as Array<{ userClinicId: number; profileId: number; clinicId: number; clinicName: string }>;
+  let photoUrl: string | null = null;
+  if (auth.role === "PATIENT") {
+    const patient = await db.first(
+      "SELECT foto_caminho AS photoPath FROM USUARIO WHERE id=?",
+      [Number(auth.userId)],
+    ) as { photoPath: string | null } | undefined;
+    if (patient?.photoPath) photoUrl = `/api/v1/patients/me/photo?updatedAt=${Date.now()}`;
+  } else if (auth.role === "THERAPIST") {
+    const therapist = await db.first(
+      `SELECT t.id AS therapistId,u.foto_caminho AS photoPath
+       FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.usuario_id=?`,
+      [Number(auth.userId)],
+    ) as { therapistId: number; photoPath: string | null } | undefined;
+    if (therapist?.photoPath) photoUrl = `/api/v1/therapists/${therapist.therapistId}/photo?updatedAt=${Date.now()}`;
+  }
   response.json({
-    user: { id: auth.userId, email: auth.email, fullName: auth.fullName },
+    user: {
+      id: auth.userId,
+      email: auth.email,
+      fullName: auth.fullName,
+      photoUrl,
+    },
     activeClinic: { id: auth.clinicId, name: auth.clinicName, timezone: auth.clinicTimezone, role: auth.role },
     clinics: clinics.map((clinic) => ({ userClinicId: String(clinic.userClinicId), role: roleNames[clinic.profileId], clinicId: String(clinic.clinicId), clinicName: clinic.clinicName })),
   });

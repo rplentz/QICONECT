@@ -9,6 +9,7 @@ interface PatientsPageProps {
   onClearSelection: () => void;
   onOpenEncounters: (patientId: string) => void;
   onOpenEncounter: (appointmentId: string) => void;
+  onPhotoSaved?: (photoUrl: string) => void;
   title?: string;
 }
 
@@ -37,7 +38,7 @@ function formatBirthDate(value: string | null | undefined) {
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("pt-BR").format(date);
 }
 
-export function PatientsPage({ session, selectedPatientId, onSelectPatient, onClearSelection, onOpenEncounters, onOpenEncounter, title }: PatientsPageProps) {
+export function PatientsPage({ session, selectedPatientId, onSelectPatient, onClearSelection, onOpenEncounters, onOpenEncounter, onPhotoSaved, title }: PatientsPageProps) {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [patientEncounters, setPatientEncounters] = useState<EncounterSummary[]>([]);
   const [encountersLoading, setEncountersLoading] = useState(false);
@@ -155,6 +156,7 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
       setPatients((current) => current.map((patient, index) =>
         canManage && selectedPatient ? patient.id === selectedPatient.id ? { ...patient, photoUrl: result.photoUrl } : patient : index === 0 ? { ...patient, photoUrl: result.photoUrl } : patient,
       ));
+      if (!canManage) onPhotoSaved?.(result.photoUrl);
       setPhotoFile(null);
       setSuccess("Foto do cadastro atualizada.");
     } catch (reason) {

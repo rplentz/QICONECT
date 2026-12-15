@@ -36,7 +36,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 }
 
 export interface Session {
-  user: { id: string; email: string; fullName: string };
+  user: { id: string; email: string; fullName: string; photoUrl: string | null };
   activeClinic: { id: string; name: string; timezone: string; role: "CLINIC_ADMIN" | "THERAPIST" | "PATIENT" };
   clinics: Array<{ userClinicId: string; role: string; clinicId: string; clinicName: string }>;
 }

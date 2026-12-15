@@ -212,7 +212,12 @@ export function App() {
           <div className="topbar-actions">
             <span className="role-chip">{roleLabels[session.activeClinic.role]}</span>
             <div className="profile-menu">
-              <span className="avatar avatar-large">{session.user.fullName.charAt(0)}</span>
+              <span className="avatar avatar-large">
+                {session.user.fullName.charAt(0)}
+                {session.activeClinic.role !== "CLINIC_ADMIN" && session.user.photoUrl && (
+                  <img src={session.user.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                )}
+              </span>
               <span className="profile-copy"><strong>{session.user.fullName}</strong><small>{session.user.email}</small></span>
               <button className="button button-quiet" onClick={() => void logout()}>Sair</button>
             </div>
@@ -224,9 +229,9 @@ export function App() {
           {page === "appointments" && <AppointmentsPage session={session} onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
           {page === "encounters" && <EncountersPage session={session} patientId={encounterPatientId} onOpen={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
           {activeEncounterId && <EncounterDetailPage key={activeEncounterId} appointmentId={activeEncounterId} session={session} onBack={() => setPage(selectedPatientId ? "patients" : "encounters")} />}
-          {page === "patients" && <PatientsPage session={session} selectedPatientId={selectedPatientId} onSelectPatient={setSelectedPatientId} onClearSelection={() => setSelectedPatientId(undefined)} onOpenEncounters={(patientId) => { setEncounterPatientId(patientId); setPage("encounters"); }} onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
+          {page === "patients" && <PatientsPage session={session} selectedPatientId={selectedPatientId} onSelectPatient={setSelectedPatientId} onClearSelection={() => setSelectedPatientId(undefined)} onOpenEncounters={(patientId) => { setEncounterPatientId(patientId); setPage("encounters"); }} onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} onPhotoSaved={(photoUrl) => setSession((current) => current ? { ...current, user: { ...current.user, photoUrl } } : current)} />}
           {page === "clients" && <PatientsPage session={session} title="Clientes" selectedPatientId={selectedPatientId} onSelectPatient={setSelectedPatientId} onClearSelection={() => setSelectedPatientId(undefined)} onOpenEncounters={(patientId) => { setEncounterPatientId(patientId); setPage("encounters"); }} onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
-          {page === "therapist-profile" && <TherapistProfilePage session={session} />}
+          {page === "therapist-profile" && <TherapistProfilePage session={session} onPhotoSaved={(photoUrl) => setSession((current) => current ? { ...current, user: { ...current.user, photoUrl } } : current)} />}
           {page === "specialties" && <CatalogPage kind="specialty" />}
           {page === "therapies" && <CatalogPage kind="therapy" />}
           {page === "records" && <RecordsPage session={session} />}
