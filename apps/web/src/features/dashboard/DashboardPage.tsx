@@ -6,6 +6,7 @@ interface DashboardData {
   therapistStats: {
     period: string;
     scheduled: number;
+    rescheduled: number;
     inProgress: number;
     cancelled: number;
     finished: number;
@@ -241,7 +242,17 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
                         {date}
                       </span>
                     )}
-                    <span className="dashboard-patient-attendance-therapy">{attendance.therapyName}</span>
+                    {appointmentId ? (
+                      <button
+                        type="button"
+                        className="dashboard-patient-attendance-therapy dashboard-patient-attendance-therapy-link"
+                        onClick={() => onOpenEncounter(appointmentId)}
+                      >
+                        {attendance.therapyName}
+                      </button>
+                    ) : (
+                      <span className="dashboard-patient-attendance-therapy">{attendance.therapyName}</span>
+                    )}
                   </article>
                 );
               })}
@@ -250,12 +261,13 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
         </section>
       )}
       {isTherapist && data?.therapistStats && <section className="dashboard-therapist-insights">
-        <div className="panel-heading dashboard-insights-heading"><div><h2>Indicadores de atendimentos</h2><p className="muted">Resumo do mês e demanda de terapias no ano.</p></div><span className="soft-badge">{data.therapistStats.period}</span></div>
+        <div className="panel-heading dashboard-insights-heading"><div><h2>Indicadores de atendimentos</h2><p className="muted">Resumo dos últimos três meses e demanda de terapias no ano.</p></div><span className="soft-badge">{data.therapistStats.period}</span></div>
         <div className="dashboard-metric-grid">
-          <article className="dashboard-metric-card"><span>Atendimentos agendados</span><strong>{data.therapistStats.scheduled}</strong><small>No mês atual</small></article>
-          <article className="dashboard-metric-card"><span>Em atendimento</span><strong>{data.therapistStats.inProgress}</strong><small>No mês atual</small></article>
-          <article className="dashboard-metric-card"><span>Cancelados</span><strong>{data.therapistStats.cancelled}</strong><small>No mês atual</small></article>
-          <article className="dashboard-metric-card"><span>Finalizados</span><strong>{data.therapistStats.finished}</strong><small>No mês atual</small></article>
+          <article className="dashboard-metric-card"><span>Atendimentos agendados</span><strong>{data.therapistStats.scheduled}</strong><small>Últimos três meses</small></article>
+          <article className="dashboard-metric-card"><span>Atendimentos remarcados</span><strong>{data.therapistStats.rescheduled}</strong><small>Últimos três meses</small></article>
+          <article className="dashboard-metric-card"><span>Em atendimento</span><strong>{data.therapistStats.inProgress}</strong><small>Últimos três meses</small></article>
+          <article className="dashboard-metric-card"><span>Cancelados</span><strong>{data.therapistStats.cancelled}</strong><small>Últimos três meses</small></article>
+          <article className="dashboard-metric-card"><span>Finalizados</span><strong>{data.therapistStats.finished}</strong><small>Últimos três meses</small></article>
         </div>
         <div className="dashboard-insights-detail-grid">
           <article className="dashboard-insight-panel"><span className="eyebrow">MÉDIA MENSAL</span><strong className="dashboard-average-value">{data.therapistStats.monthlyAverage}</strong><p className="muted">Atendimentos iniciados por mês, em média, neste ano ({data.therapistStats.averageMonths} {data.therapistStats.averageMonths === 1 ? "mês" : "meses"}).</p></article>

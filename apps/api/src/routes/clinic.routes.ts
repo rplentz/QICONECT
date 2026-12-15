@@ -108,7 +108,7 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
         JOIN TERAPIA therapy ON therapy.especialidade_id=specialty.id AND therapy.status=1
         JOIN USUARIO_CLINICA uc ON uc.clinica_id=link.clinica_id AND uc.perfil_id=3 AND uc.status=1
         JOIN TERAPEUTA therapist ON therapist.id=link.terapeuta_id AND therapist.usuario_id=uc.usuario_id
-        WHERE link.clinica_id=?`, [Number(auth.clinicId)]) as Promise<{ count: number }>,
+        WHERE link.clinica_id=? AND link.status=1`, [Number(auth.clinicId)]) as Promise<{ count: number }>,
       db.first(`SELECT COUNT(*) AS count FROM DIAGNOSTICO d JOIN PACIENTE p ON p.id=d.paciente_id WHERE p.clinica_id=?`,
         [Number(auth.clinicId)]) as Promise<{ count: number }>,
       db.query(`SELECT DATE_FORMAT(a.dt_atend,'%Y-%m') AS month,COUNT(*) AS appointments
@@ -138,13 +138,21 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
   if (auth.role === "THERAPIST" && therapist) {
     const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: auth.clinicTimezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const [year, month] = localDate.split("-").map(Number);
-    const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
+    const recentThreeMonthsStartDate = new Date(Date.UTC(year, month - 3, 1));
+    const recentThreeMonthsStart = `${recentThreeMonthsStartDate.getUTCFullYear()}-${String(recentThreeMonthsStartDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
     const nextMonthDate = new Date(Date.UTC(year, month, 1));
     const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const recentThreeMonthsEndDate = new Date(Date.UTC(year, month - 1, 1));
+    const recentThreeMonthsStartMonth = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(recentThreeMonthsStartDate);
+    const recentThreeMonthsEndMonth = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(recentThreeMonthsEndDate);
+    const period = recentThreeMonthsStartDate.getUTCFullYear() === recentThreeMonthsEndDate.getUTCFullYear()
+      ? `${recentThreeMonthsStartMonth} – ${recentThreeMonthsEndMonth} de ${recentThreeMonthsEndDate.getUTCFullYear()}`
+      : `${recentThreeMonthsStartMonth} de ${recentThreeMonthsStartDate.getUTCFullYear()} – ${recentThreeMonthsEndMonth} de ${recentThreeMonthsEndDate.getUTCFullYear()}`;
     const yearStart = `${year}-01-01`;
     const nextYear = `${year + 1}-01-01`;
-    const currentMonth = await db.first(
+    const recentThreeMonths = await db.first(
       `SELECT SUM(CASE WHEN a.status=3 THEN 1 ELSE 0 END) AS scheduled,
+        SUM(CASE WHEN a.status=5 THEN 1 ELSE 0 END) AS rescheduled,
         SUM(CASE WHEN a.status=7 OR EXISTS(SELECT 1 FROM ATENDIMENTO x WHERE x.paciente_id=a.paciente_id
           AND x.terapeuta_id=a.terapeuta_id AND x.terapia_id=a.terapia_id AND x.dt_atend=a.dt_inicio AND x.status=7)
           THEN 1 ELSE 0 END) AS inProgress,
@@ -154,8 +162,8 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
           THEN 1 ELSE 0 END) AS finished
        FROM AGENDA a JOIN PACIENTE p ON p.id=a.paciente_id WHERE p.clinica_id=? AND a.terapeuta_id=?
          AND DATE(a.dt_inicio)>=DATE(?) AND DATE(a.dt_inicio)<DATE(?)`,
-      [Number(auth.clinicId), therapist.id, monthStart, nextMonth],
-    ) as { scheduled: number | null; inProgress: number | null; cancelled: number | null; finished: number | null };
+       [Number(auth.clinicId), therapist.id, recentThreeMonthsStart, nextMonth],
+    ) as { scheduled: number | null; rescheduled: number | null; inProgress: number | null; cancelled: number | null; finished: number | null };
     const attendanceCountRow = await db.first(
       `SELECT COUNT(*) AS count FROM ATENDIMENTO a JOIN PACIENTE p ON p.id=a.paciente_id
        WHERE p.clinica_id=? AND a.terapeuta_id=? AND DATE(a.dt_atend)>=DATE(?) AND DATE(a.dt_atend)<DATE(?)`,
@@ -169,11 +177,12 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
       [Number(auth.clinicId), therapist.id, yearStart, nextYear],
     ) as Array<{ therapyId: number; therapyName: string; appointments: number }>;
     therapistStats = {
-      period: new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: auth.clinicTimezone }).format(new Date()),
-      scheduled: currentMonth.scheduled ?? 0,
-      inProgress: currentMonth.inProgress ?? 0,
-      cancelled: currentMonth.cancelled ?? 0,
-      finished: currentMonth.finished ?? 0,
+      period,
+      scheduled: recentThreeMonths.scheduled ?? 0,
+      rescheduled: recentThreeMonths.rescheduled ?? 0,
+      inProgress: recentThreeMonths.inProgress ?? 0,
+      cancelled: recentThreeMonths.cancelled ?? 0,
+      finished: recentThreeMonths.finished ?? 0,
       monthlyAverage: Number((attendanceCountRow.count / month).toFixed(1)),
       averageMonths: month,
       topTherapies: topTherapies.map((item) => ({ ...item, therapyId: String(item.therapyId) })),
@@ -287,8 +296,9 @@ clinicRouter.get("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
     ) as Record<string, any> | undefined;
     if (!therapist) throw new HttpError(404, "THERAPIST_NOT_FOUND", "Cadastro de terapeuta não encontrado.");
     const specialties = await db.query(
-      `SELECT CAST(e.id AS CHAR) AS id,e.nome AS name FROM TERAPEUTA_ESPECIALIDADE te JOIN ESPECIALIDADE e ON e.id=te.especialidade_id
-       WHERE te.terapeuta_id=? AND te.clinica_id=? AND e.status=1 ORDER BY e.nome`,
+      `SELECT CAST(e.id AS CHAR) AS id,e.nome AS name,CASE WHEN te.status=1 THEN 1 ELSE 0 END AS active
+       FROM TERAPEUTA_ESPECIALIDADE te JOIN ESPECIALIDADE e ON e.id=te.especialidade_id
+       WHERE te.terapeuta_id=? AND te.clinica_id=? ORDER BY e.nome`,
       [therapist.id, Number(auth.clinicId)],
     );
     const { photoPath, ...profile } = therapist;
@@ -300,6 +310,28 @@ clinicRouter.get("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
       },
       specialties,
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+clinicRouter.patch("/therapist-profile/specialties/:specialtyId", requireAuth, requireRole("THERAPIST"), async (request, response, next) => {
+  try {
+    const auth = getAuth(request);
+    const specialtyId = z.coerce.number().int().positive().parse(request.params.specialtyId);
+    const { active } = z.object({ active: z.boolean() }).parse(request.body);
+    const therapist = await db.first("SELECT id FROM TERAPEUTA WHERE usuario_id=?", [Number(auth.userId)]) as { id: number } | undefined;
+    if (!therapist) throw new HttpError(404, "THERAPIST_NOT_FOUND", "Cadastro de terapeuta não encontrado.");
+    const link = await db.first(
+      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=?",
+      [therapist.id, specialtyId, Number(auth.clinicId)],
+    );
+    if (!link) throw new HttpError(404, "SPECIALTY_NOT_ASSIGNED", "Especialidade não vinculada a este terapeuta.");
+    await db.execute(
+      "UPDATE TERAPEUTA_ESPECIALIDADE SET status=? WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=?",
+      [active ? 1 : 2, therapist.id, specialtyId, Number(auth.clinicId)],
+    );
+    response.json({ id: String(specialtyId), active });
   } catch (error) {
     next(error);
   }
@@ -324,12 +356,29 @@ clinicRouter.put("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
         [input.fullName, input.email.trim().toLowerCase(), input.phone || null, new Date(), Number(auth.userId)]);
       await transaction.execute("UPDATE TERAPEUTA SET cpf=?,registro_prof=?,formacao=? WHERE id=?",
         [input.cpf?.replace(/\D/g, "") || null, input.professionalRegistration || null, input.formation || null, therapist.id]);
-      await transaction.execute("DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=?",
-        [therapist.id, Number(auth.clinicId)]);
-      for (const id of input.specialtyIds) {
-        if (!await transaction.first("SELECT 1 FROM ESPECIALIDADE WHERE id=? AND status=1", [id])) {
+      const specialtyIds = [...new Set(input.specialtyIds)];
+      for (const id of specialtyIds) {
+        if (!await transaction.first(
+          `SELECT 1 FROM ESPECIALIDADE e WHERE e.id=? AND (e.status=1 OR EXISTS (
+            SELECT 1 FROM TERAPEUTA_ESPECIALIDADE te
+            WHERE te.terapeuta_id=? AND te.especialidade_id=e.id AND te.clinica_id=?
+          ))`,
+          [id, therapist.id, Number(auth.clinicId)],
+        )) {
           throw new HttpError(400, "SPECIALTY_NOT_FOUND", "Uma especialidade selecionada não está disponível.");
         }
+      }
+      if (specialtyIds.length > 0) {
+        const placeholders = specialtyIds.map(() => "?").join(",");
+        await transaction.execute(
+          `DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=? AND especialidade_id NOT IN (${placeholders})`,
+          [therapist.id, Number(auth.clinicId), ...specialtyIds],
+        );
+      } else {
+        await transaction.execute("DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=?",
+          [therapist.id, Number(auth.clinicId)]);
+      }
+      for (const id of specialtyIds) {
         await transaction.execute("INSERT IGNORE INTO TERAPEUTA_ESPECIALIDADE(terapeuta_id,especialidade_id,clinica_id) VALUES(?,?,?)",
           [therapist.id, id, Number(auth.clinicId)]);
       }
@@ -422,8 +471,12 @@ clinicRouter.put("/therapies/:therapyId", requireAuth, requireRole("THERAPIST"),
 
 clinicRouter.get("/therapists", requireAuth, async (request, response) => {
   const auth = getAuth(request);
+  const userPhoneColumn = await db.first(
+    "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='USUARIO' AND COLUMN_NAME='telefone'",
+  ) as { count: number };
+  const therapistPhoneExpression = Number(userPhoneColumn.count) > 0 ? "u.telefone" : "NULL";
   const therapists = await db.query(
-    `SELECT CAST(tr.id AS CHAR) AS id,u.nome AS fullName,u.email,u.telefone AS phone,tr.registro_prof AS professionalRegistration,
+    `SELECT CAST(tr.id AS CHAR) AS id,u.nome AS fullName,u.email,${therapistPhoneExpression} AS phone,tr.registro_prof AS professionalRegistration,
        u.foto_caminho AS photoPath
      FROM TERAPEUTA tr JOIN USUARIO u ON u.id=tr.usuario_id JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id
      WHERE uc.clinica_id=? AND uc.perfil_id=3 AND uc.status=1 ORDER BY u.nome`,
@@ -434,14 +487,26 @@ clinicRouter.get("/therapists", requireAuth, async (request, response) => {
      FROM TERAPEUTA_ESPECIALIDADE te
      JOIN ESPECIALIDADE e ON e.id=te.especialidade_id AND e.status=1
      JOIN TERAPIA t ON t.especialidade_id=e.id AND t.status=1
-     WHERE te.clinica_id=?`,
+     WHERE te.clinica_id=? AND te.status=1`,
     [Number(auth.clinicId)],
   ) as Array<{ therapistId: string; therapyId: string }>;
+  const specialtyLinks = await db.query(
+    `SELECT CAST(te.terapeuta_id AS CHAR) AS therapistId,CAST(e.id AS CHAR) AS id,e.nome AS name,te.status
+     FROM TERAPEUTA_ESPECIALIDADE te JOIN ESPECIALIDADE e ON e.id=te.especialidade_id
+     WHERE te.clinica_id=?`,
+    [Number(auth.clinicId)],
+  ) as Array<{ therapistId: string; id: string; name: string; status: number }>;
   const therapyIdsByTherapist = new Map<string, string[]>();
+  const specialtiesByTherapist = new Map<string, Array<{ id: string; name: string; active: boolean }>>();
   for (const link of therapyLinks) {
     const therapyIds = therapyIdsByTherapist.get(link.therapistId) ?? [];
     therapyIds.push(link.therapyId);
     therapyIdsByTherapist.set(link.therapistId, therapyIds);
+  }
+  for (const link of specialtyLinks) {
+    const specialties = specialtiesByTherapist.get(link.therapistId) ?? [];
+    specialties.push({ id: link.id, name: link.name, active: Number(link.status) === 1 });
+    specialtiesByTherapist.set(link.therapistId, specialties);
   }
   response.json({
     therapists: therapists.map((therapist) => ({
@@ -452,6 +517,7 @@ clinicRouter.get("/therapists", requireAuth, async (request, response) => {
       professionalRegistration: therapist.professionalRegistration,
       photoUrl: therapist.photoPath ? `/api/v1/therapists/${therapist.id}/photo` : null,
       therapyIds: therapyIdsByTherapist.get(therapist.id) ?? [],
+      specialties: specialtiesByTherapist.get(therapist.id) ?? [],
     })),
   });
 });

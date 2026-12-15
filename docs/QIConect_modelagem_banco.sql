@@ -112,10 +112,12 @@ CREATE TABLE TERAPEUTA_ESPECIALIDADE (
   terapeuta_id BIGINT NOT NULL,
   especialidade_id BIGINT NOT NULL,
   clinica_id BIGINT NOT NULL,
+  status BIGINT NOT NULL DEFAULT 1,
   UNIQUE (terapeuta_id, especialidade_id, clinica_id),
   FOREIGN KEY (terapeuta_id) REFERENCES TERAPEUTA(id),
   FOREIGN KEY (especialidade_id) REFERENCES ESPECIALIDADE(id),
-  FOREIGN KEY (clinica_id) REFERENCES CLINICA(id)
+  FOREIGN KEY (clinica_id) REFERENCES CLINICA(id),
+  FOREIGN KEY (status) REFERENCES STATUS(id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE TERAPIA (

@@ -7,7 +7,7 @@ import { readUserPhoto, saveUserPhoto } from "../services/user-photos.js";
 import { HttpError } from "../utils/http-error.js";
 
 export const patientRouter = Router();
-const patientSelect = `SELECT p.id AS id,u.nome AS fullName,u.email,u.telefone AS phone,p.dt_nasc AS birthDate,p.cpf,
+const patientSelect = `SELECT p.id AS id,u.nome AS fullName,u.email,p.telefone AS phone,p.dt_nasc AS birthDate,p.cpf,
   p.endereco AS address,p.sexo AS sex,p.Signo AS zodiacSign,u.foto_caminho AS photoPath,
   (SELECT MAX(a.dt_inicio) FROM AGENDA a WHERE a.paciente_id=p.id AND a.status<>4) AS lastAppointmentAt
   FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id AND uc.clinica_id=p.clinica_id AND uc.perfil_id=4 AND uc.status=1`;
@@ -48,7 +48,7 @@ patientRouter.get("/patients", requireAuth, async (request, response) => {
     search ? `%${search}%` : null,
   ];
   const rows = await db.query(`${patientSelect} WHERE p.clinica_id=?${filterSelf}${therapistFilter}
-    AND (? IS NULL OR u.nome LIKE ? OR u.email LIKE ? OR u.telefone LIKE ? OR p.cpf LIKE ?) ORDER BY u.nome LIMIT 200`, params) as PatientRow[];
+    AND (? IS NULL OR u.nome LIKE ? OR u.email LIKE ? OR p.telefone LIKE ? OR p.cpf LIKE ?) ORDER BY u.nome LIMIT 200`, params) as PatientRow[];
   response.json({ patients: rows.map((row) => ({ ...mapPatient(row, true), photoUrl: row.photoPath ? auth.role === "PATIENT" ? `/api/v1/patients/me/photo?updatedAt=${Date.now()}` : `/api/v1/patients/${row.id}/photo?updatedAt=${Date.now()}` : null })) });
 });
 

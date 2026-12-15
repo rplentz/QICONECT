@@ -4,7 +4,7 @@ O modelo foi extraído de `apps/api/src/db/workbook-schema.sql` e segue as abas 
 
 A definição ativa para MariaDB está em `apps/api/src/db/mariadb-schema.sql`. Ela cria o banco `qiconect` com as mesmas 29 tabelas, colunas, chaves e relacionamentos, incluindo `USUARIO.foto_caminho` para armazenar o caminho da foto do usuário. Tipos do modelo original são mapeados para tipos MariaDB compatíveis (`INTEGER` para `BIGINT`, `REAL` para `DOUBLE` e textos para `LONGTEXT`; textos usados em chaves ou índices usam `VARCHAR`). Os valores das colunas de data que contêm timestamps são normalizados para UTC em `DATETIME(6)`; datas sem horário usam meia-noite UTC. O e-mail mantém comparação sem distinção entre maiúsculas e minúsculas. A API usa um pool assíncrono MariaDB e não cria ou altera o schema no startup.
 
-Para atualizar bancos já existentes, aplique uma única vez `apps/api/src/db/mariadb-migrations/0011_add_usuario_foto_caminho.sql`. As imagens ficam em `data/user-photos/`, fora das tabelas; `USUARIO.foto_caminho` guarda o caminho relativo.
+Para atualizar bancos já existentes, aplique as migrations pendentes em `apps/api/src/db/mariadb-migrations/` na ordem numérica. A migration `0013_add_terapeuta_especialidade_status.sql` cria o status do vínculo terapeuta-especialidade, ativo por padrão; status `2` permite pausar temporariamente a especialidade, sem remover o vínculo. As imagens ficam em `data/user-photos/`, fora das tabelas; `USUARIO.foto_caminho` guarda o caminho relativo.
 
 ## Vínculos principais
 

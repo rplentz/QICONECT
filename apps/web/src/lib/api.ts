@@ -60,6 +60,13 @@ export interface Therapist {
   professionalRegistration: string | null;
   photoUrl: string | null;
   therapyIds?: string[];
+  specialties?: TherapistSpecialty[];
+}
+
+export interface TherapistSpecialty {
+  id: string;
+  name: string;
+  active: boolean;
 }
 
 export interface Therapy {

@@ -138,7 +138,7 @@ h3 { margin-bottom: 8px; font-size: 1.03rem; }
 .dashboard-therapist-insights { display: grid; gap: 14px; margin: 18px 0; }
 .dashboard-insights-heading { margin-bottom: 0; }
 .dashboard-insights-heading h2, .dashboard-insight-panel h3 { margin: 0; }
-.dashboard-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dashboard-metric-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .dashboard-metric-card, .dashboard-insight-panel { display: grid; align-content: start; gap: 7px; padding: 16px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); box-shadow: var(--shadow); }
 .dashboard-metric-card span { color: #657369; font-size: 0.74rem; }
 .dashboard-metric-card strong { color: #173d2d; font-family: Manrope, sans-serif; font-size: 1.7rem; line-height: 1.1; }
@@ -436,6 +436,8 @@ h3 { margin-bottom: 8px; font-size: 1.03rem; }
 .dashboard-patient-attendance-date:hover { color: var(--green-900); }
 .dashboard-patient-attendance-date-unavailable { color: var(--text-muted); text-decoration: none; cursor: default; }
 .dashboard-patient-attendance-therapy { color: #53645a; font-size: 0.8rem; }
+.dashboard-patient-attendance-therapy-link { width: fit-content; padding: 0; border: 0; background: transparent; color: var(--green-700); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dashboard-patient-attendance-therapy-link:hover { color: var(--green-900); }
 .dashboard-last-encounter-panel .dashboard-protocols { margin: 0; }
 .dashboard-appointment-group { border-top: 1px solid #f0f2f0; }
 .dashboard-appointment-group:first-child { border-top: 0; }

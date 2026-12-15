@@ -237,7 +237,7 @@ export function App() {
           {page === "records" && <RecordsPage session={session} />}
           {page === "settings" && session.activeClinic.role !== "PATIENT" && <SettingsPage session={session} />}
           {activeRegistration?.id === "agenda" && <AppointmentsPage session={session} adminMode onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
-          {activeRegistration && activeRegistration.id !== "agenda" && <RegistrationPage resource={activeRegistration.id} session={session} />}
+          {activeRegistration && activeRegistration.id !== "agenda" && <RegistrationPage resource={activeRegistration.id} session={session} onOpenEncounter={(appointmentId) => setPage(`encounter:${appointmentId}`)} />}
         </main>
       </div>
     </div>

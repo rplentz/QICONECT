@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { apiRequest, type Session, type Therapist, type Therapy } from "../../lib/api.js";
+import { apiRequest, type Session, type Therapist, type TherapistSpecialty, type Therapy } from "../../lib/api.js";
 
 interface Specialty {
   id: string;
@@ -23,12 +23,14 @@ const weekdays = [
 
 export function SettingsPage({ session }: SettingsPageProps) {
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
+  const [mySpecialties, setMySpecialties] = useState<TherapistSpecialty[]>([]);
   const [therapies, setTherapies] = useState<Therapy[]>([]);
   const [therapists, setTherapists] = useState<Therapist[]>([]);
   const [availabilities, setAvailabilities] = useState<Availability[]>([]);
   const [editingAvailabilityId, setEditingAvailabilityId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [updatingSpecialtyId, setUpdatingSpecialtyId] = useState<string | null>(null);
   const [specialtyName, setSpecialtyName] = useState("");
   const [therapy, setTherapy] = useState({ specialtyId: "", name: "", durationMinutes: "60" });
   const [therapist, setTherapist] = useState({
@@ -52,8 +54,14 @@ export function SettingsPage({ session }: SettingsPageProps) {
       apiRequest<{ specialties: Specialty[]; therapies: Therapy[] }>("/catalog"),
       apiRequest<{ therapists: Therapist[] }>("/therapists"),
     ]);
+    const current = !isAdmin
+      ? therapistResult.therapists.find((item) => item.email === session.user.email)
+      : undefined;
     setSpecialties(catalog.specialties);
-    setTherapies(catalog.therapies);
+    setMySpecialties(current?.specialties ?? []);
+    setTherapies(isAdmin
+      ? catalog.therapies
+      : catalog.therapies.filter((item) => current?.specialties?.some((specialty) => specialty.id === item.specialtyId && specialty.active)));
     setTherapists(therapistResult.therapists);
     const availabilityResult = await apiRequest<{ availability: Availability[] }>("/availability");
     setAvailabilities(availabilityResult.availability);
@@ -61,7 +69,6 @@ export function SettingsPage({ session }: SettingsPageProps) {
       setTherapy((value) => ({ ...value, specialtyId: value.specialtyId || catalog.specialties[0].id }));
     }
     if (!isAdmin) {
-      const current = therapistResult.therapists.find((item) => item.email === session.user.email);
       if (current) setAvailability((value) => ({ ...value, therapistId: current.id }));
     }
   }
@@ -90,6 +97,24 @@ export function SettingsPage({ session }: SettingsPageProps) {
     }
   }
 
+  async function toggleSpecialty(specialty: TherapistSpecialty) {
+    setError("");
+    setNotice("");
+    setUpdatingSpecialtyId(specialty.id);
+    try {
+      await apiRequest(`/therapist-profile/specialties/${specialty.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ active: !specialty.active }),
+      });
+      await load();
+      setNotice(specialty.active ? "Especialidade inativada temporariamente." : "Especialidade reativada.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível atualizar a especialidade.");
+    } finally {
+      setUpdatingSpecialtyId(null);
+    }
+  }
+
   return (
     <div className="page-content">
       <div className="page-heading"><div><p className="eyebrow">Administração da clínica</p><h1>Configurações</h1><p className="muted">Catálogo de terapias, equipe e disponibilidade.</p></div></div>
@@ -106,7 +131,7 @@ export function SettingsPage({ session }: SettingsPageProps) {
             specialtyId: therapy.specialtyId,
             name: therapy.name,
             durationMinutes: Number(therapy.durationMinutes),
-            
+
           }, () => setTherapy({ ...therapy, name: "" }))}>
             <div><h2>Nova terapia</h2><p className="muted">Configure a especialidade e a duração.</p></div>
             <label>Especialidade<select required value={therapy.specialtyId} onChange={(event) => setTherapy({ ...therapy, specialtyId: event.target.value })}>
@@ -115,7 +140,7 @@ export function SettingsPage({ session }: SettingsPageProps) {
             <label>Nome<input required minLength={2} value={therapy.name} onChange={(event) => setTherapy({ ...therapy, name: event.target.value })} /></label>
             <div className="form-grid">
               <label>Duração (min)<input required type="number" min={10} max={480} step={5} value={therapy.durationMinutes} onChange={(event) => setTherapy({ ...therapy, durationMinutes: event.target.value })} /></label>
-              
+
             </div>
             <button className="button button-primary" disabled={specialties.length === 0}>Adicionar terapia</button>
           </form>
@@ -128,7 +153,7 @@ export function SettingsPage({ session }: SettingsPageProps) {
             <div className="form-grid">
               <label>Nome<input required minLength={2} value={therapist.fullName} onChange={(event) => setTherapist({ ...therapist, fullName: event.target.value })} /></label>
               <label>E-mail<input required type="email" value={therapist.email} onChange={(event) => setTherapist({ ...therapist, email: event.target.value })} /></label>
-              
+
               <label>Registro profissional<input value={therapist.professionalRegistration} onChange={(event) => setTherapist({ ...therapist, professionalRegistration: event.target.value })} /></label>
               <label>Formação<input value={therapist.formation} onChange={(event) => setTherapist({ ...therapist, formation: event.target.value })} /></label>
               <label className="span-two">Senha inicial<input required type="password" minLength={10} value={therapist.password} onChange={(event) => setTherapist({ ...therapist, password: event.target.value })} /></label>
@@ -182,8 +207,23 @@ export function SettingsPage({ session }: SettingsPageProps) {
           <div className="availability-card-actions"><button type="button" className="button button-secondary" onClick={() => { setEditingAvailabilityId(item.id); setAvailability({ therapistId: item.therapistId, weekday: String(item.weekday), startsAt: item.startsAt, endsAt: item.endsAt }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Alterar</button><button type="button" className="button button-quiet" onClick={() => { void apiRequest(`/availability/${item.id}`, { method: "DELETE" }).then(() => { setNotice("Horário excluído."); setError(""); return load(); }).catch((reason) => setError(reason instanceof Error ? reason.message : "Não foi possível excluir o horário.")); }}>Excluir</button></div>
         </article>)}</div></div>}
       </section>
+      {!isAdmin && <section className="panel">
+        <div className="panel-heading"><div><h2>Minhas especialidades</h2><p className="muted">Você pode pausar uma especialidade temporariamente e reativá-la quando quiser.</p></div></div>
+        <div className="table-wrap">
+          <table><thead><tr><th>Especialidade</th><th>Status</th><th>Ação</th></tr></thead>
+            <tbody>{mySpecialties.map((item) => <tr key={item.id}>
+              <td><strong>{item.name}</strong></td>
+              <td><span className={`status-pill status-${item.active ? "active" : "cancelled"}`}>{item.active ? "Ativa" : "Inativa"}</span></td>
+              <td><button type="button" className="button button-secondary" disabled={updatingSpecialtyId !== null} onClick={() => void toggleSpecialty(item)}>
+                {updatingSpecialtyId === item.id ? "Salvando..." : item.active ? "Inativar temporariamente" : "Reativar"}
+              </button></td>
+            </tr>)}</tbody>
+          </table>
+          {mySpecialties.length === 0 && <p className="empty-state">Nenhuma especialidade vinculada ao seu perfil.</p>}
+        </div>
+      </section>}
       <section className="panel">
-        <div className="panel-heading"><div><h2>Catálogo ativo</h2><p className="muted">Serviços configurados nesta clínica.</p></div></div>
+        <div className="panel-heading"><div><h2>Catálogo ativo</h2><p className="muted">{isAdmin ? "Serviços configurados nesta clínica." : "Serviços das suas especialidades ativas."}</p></div></div>
         <div className="table-wrap">
           <table><thead><tr><th>Terapia</th><th>Especialidade</th><th>Duração</th></tr></thead>
             <tbody>{therapies.map((item) => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{item.specialtyName}</td><td>{item.durationMinutes} min</td></tr>)}</tbody>

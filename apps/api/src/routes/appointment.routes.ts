@@ -17,6 +17,12 @@ import { HttpError } from "../utils/http-error.js";
 
 export const appointmentRouter = Router();
 const statusName = (id: number) => ({ 1: "ACTIVE", 2: "INACTIVE", 3: "CONFIRMED", 4: "CANCELLED", 5: "RESCHEDULED", 6: "WAITING", 7: "IN_PROGRESS", 8: "PAID" } as Record<number, string>)[id] ?? "WAITING";
+async function hasUserPhoneColumn(): Promise<boolean> {
+  const column = await db.first(
+    "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='USUARIO' AND COLUMN_NAME='telefone'",
+  ) as { count: number };
+  return Number(column.count) > 0;
+}
 const select = `SELECT a.id,CAST(a.paciente_id AS CHAR) AS patientId,CAST(a.terapeuta_id AS CHAR) AS therapistId,
   CAST(a.terapia_id AS CHAR) AS therapyId,a.dt_inicio AS startsAt,a.dt_fim AS endsAt,s.nome AS statusName,a.status,
   a.paciente_id,a.terapeuta_id,a.terapia_id,
@@ -130,7 +136,7 @@ appointmentRouter.get("/appointments/available-slots", requireAuth, async (reque
     ) as { durationMinutes: number; specialtyId: number } | undefined;
     if (!therapy) throw new HttpError(404, "THERAPY_NOT_FOUND", "Terapia não encontrada.");
     const therapistOffersTherapy = await db.first(
-      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=?",
+      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=? AND status=1",
       [therapist.id, therapy.specialtyId, clinicId],
     );
     if (!therapistOffersTherapy) throw new HttpError(409, "THERAPY_NOT_ASSIGNED", "Esta terapia não está vinculada ao terapeuta selecionado.");
@@ -140,7 +146,7 @@ appointmentRouter.get("/appointments/available-slots", requireAuth, async (reque
         d.hr_ini AS startsAt,d.hr_fim AS endsAt
        FROM TERAPEUTA_DISPONIBILIDADE d
        JOIN TERAPEUTA t ON t.usuario_id=d.usuario_id
-       JOIN TERAPEUTA_ESPECIALIDADE te ON te.terapeuta_id=t.id AND te.clinica_id=d.clinica_id
+       JOIN TERAPEUTA_ESPECIALIDADE te ON te.terapeuta_id=t.id AND te.clinica_id=d.clinica_id AND te.status=1
        JOIN USUARIO_CLINICA uc ON uc.usuario_id=t.usuario_id AND uc.clinica_id=d.clinica_id
          AND uc.perfil_id=3 AND uc.status=1
        WHERE d.clinica_id=? AND t.id=? AND te.especialidade_id=?
@@ -238,7 +244,7 @@ appointmentRouter.post("/appointments", requireAuth, async (request, response, n
     ) as { duracao_min: number; specialtyId: number } | undefined;
     if (!therapy) throw new HttpError(404, "THERAPY_NOT_FOUND", "Terapia não encontrada.");
     const therapistOffersTherapy = await db.first(
-      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=?",
+      "SELECT 1 FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND especialidade_id=? AND clinica_id=? AND status=1",
       [therapist.id, therapy.specialtyId, Number(auth.clinicId)],
     );
     if (!therapistOffersTherapy) throw new HttpError(409, "THERAPY_NOT_ASSIGNED", "Esta terapia não está vinculada ao terapeuta selecionado.");
@@ -250,9 +256,12 @@ appointmentRouter.post("/appointments", requireAuth, async (request, response, n
       "INSERT INTO AGENDA(paciente_id,terapeuta_id,terapia_id,dt_inicio,dt_fim,status) VALUES(?,?,?,?,?,3)",
       [patient.id, therapist.id, input.therapyId, start, end],
     );
+    const userPhoneColumn = await hasUserPhoneColumn();
+    const patientPhoneExpression = userPhoneColumn ? "COALESCE(NULLIF(u.telefone,''),p.telefone)" : "p.telefone";
+    const therapistPhoneExpression = userPhoneColumn ? "u.telefone" : "NULL";
     const recipients = await db.query(
-      `SELECT u.email,u.telefone AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
-       UNION ALL SELECT u.email,u.telefone AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
+      `SELECT u.email,${patientPhoneExpression} AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
+       UNION ALL SELECT u.email,${therapistPhoneExpression} AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
       [patient.id, therapist.id],
     ) as Array<{ email: string; phone: string | null }>;
     await queueAppointmentNotice(auth.clinicId, recipients, "APPOINTMENT_CONFIRMED", String(result.insertId));
@@ -277,8 +286,9 @@ appointmentRouter.post("/appointments/:id/cancel", requireAuth, async (request, 
       }
     }
     await db.execute("UPDATE AGENDA SET status=4 WHERE id=?", [id]);
+    const therapistPhoneExpression = await hasUserPhoneColumn() ? "u.telefone" : "NULL";
     const therapist = await db.first(
-      "SELECT u.email,u.telefone AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?",
+      `SELECT u.email,${therapistPhoneExpression} AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
       [row.terapeuta_id],
     ) as { email: string; phone: null };
     await queueCancellationNotice(auth.clinicId, therapist, String(id));
@@ -309,9 +319,12 @@ appointmentRouter.post("/appointments/:id/reschedule", requireAuth, async (reque
     await ensureAvailability(old.terapeuta_id, start, end, Number(auth.clinicId), duration.duracao_min, auth.clinicTimezone);
     await ensureNoConflict(Number(auth.clinicId), old.paciente_id, old.terapeuta_id, start, end, id);
     await db.execute("UPDATE AGENDA SET dt_inicio=?,dt_fim=?,status=5 WHERE id=?", [start, end, id]);
+    const userPhoneColumn = await hasUserPhoneColumn();
+    const patientPhoneExpression = userPhoneColumn ? "COALESCE(NULLIF(u.telefone,''),p.telefone)" : "p.telefone";
+    const therapistPhoneExpression = userPhoneColumn ? "u.telefone" : "NULL";
     const recipients = await db.query(
-      `SELECT u.email,u.telefone AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
-       UNION ALL SELECT u.email,u.telefone AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
+      `SELECT u.email,${patientPhoneExpression} AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
+       UNION ALL SELECT u.email,${therapistPhoneExpression} AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
       [old.paciente_id, old.terapeuta_id],
     ) as Array<{ email: string; phone: string | null }>;
     await queueAppointmentNotice(auth.clinicId, recipients, "APPOINTMENT_RESCHEDULED", String(id));

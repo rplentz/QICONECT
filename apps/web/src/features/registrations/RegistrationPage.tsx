@@ -377,9 +377,10 @@ function actionErrorMessage(error: unknown): string {
 interface RegistrationPageProps {
   resource: RegistrationId;
   session: Session;
+  onOpenEncounter?: (appointmentId: string) => void;
 }
 
-export function RegistrationPage({ resource, session }: RegistrationPageProps) {
+export function RegistrationPage({ resource, session, onOpenEncounter }: RegistrationPageProps) {
   const definition = definitions[resource];
   const [records, setRecords] = useState<RegistrationRecord[]>([]);
   const [options, setOptions] = useState<RegistrationOptions>({});
@@ -855,7 +856,19 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
               <tbody>
                 {records.map((record) => (
                   <tr key={record.id}>
-                    {definition.columns.map((column) => <td key={column.key}>{displayValue(record[column.key], column.key)}</td>)}
+                    {definition.columns.map((column) => {
+                      const appointmentId = resource === "agenda" ? record.id : record.appointmentId;
+                      const isAppointmentTitle = ["agenda", "encounter"].includes(resource) && column.key === "therapyName";
+                      return (
+                        <td key={column.key}>
+                          {isAppointmentTitle && appointmentId != null && onOpenEncounter ? (
+                            <button type="button" className="patient-attendance-link" onClick={() => onOpenEncounter(String(appointmentId))}>
+                              {displayValue(record[column.key], column.key)}
+                            </button>
+                          ) : displayValue(record[column.key], column.key)}
+                        </td>
+                      );
+                    })}
                     {!(["protocol", "diagnosis", "evolution", "encounter", "chart"] as string[]).includes(resource) && <td className="registration-row-actions">
                       {["clinic", "user", "patient", "therapist", "specialty", "therapy"].includes(resource) && (
                         <button type="button" className="button button-secondary button-small" onClick={() => startEdit(record)}>Editar</button>

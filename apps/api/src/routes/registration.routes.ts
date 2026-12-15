@@ -64,6 +64,8 @@ async function rows(resource: Resource, clinicId: number): Promise<Array<Record<
       JOIN TERAPEUTA tr ON tr.id=a.terapeuta_id JOIN USUARIO tu ON tu.id=tr.usuario_id
       JOIN TERAPIA t ON t.id=a.terapia_id WHERE pa.clinica_id=${clinicId}`,
     encounter: `SELECT a.id,a.paciente_id AS patientId,a.terapeuta_id AS therapistId,a.terapia_id AS therapyId,
+      (SELECT ag.id FROM AGENDA ag WHERE ag.paciente_id=a.paciente_id AND ag.terapeuta_id=a.terapeuta_id
+        AND ag.terapia_id=a.terapia_id AND ag.dt_inicio=a.dt_atend ORDER BY ag.id DESC LIMIT 1) AS appointmentId,
       a.dt_atend AS attendedAt,a.status,p.nome AS patientName,tu.nome AS therapistName,t.nome AS therapyName
       FROM ATENDIMENTO a JOIN PACIENTE pa ON pa.id=a.paciente_id JOIN USUARIO p ON p.id=pa.usuario_id
       JOIN TERAPEUTA tr ON tr.id=a.terapeuta_id JOIN USUARIO tu ON tu.id=tr.usuario_id
@@ -340,10 +342,21 @@ registrationRouter.patch("/registrations/:resource/:id", requireAuth, requireRol
           [text(body, "cpf") || null, text(body, "professionalRegistration") || null, text(body, "formation") || null, id]);
         await transaction.execute("UPDATE USUARIO SET nome=?,email=?,telefone=?,dt_atualizacao=? WHERE id=?",
           [text(body, "fullName"), text(body, "email"), text(body, "phone") || null, new Date(), therapist.usuario_id]);
-        await transaction.execute("DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=?", [id, clinicId]);
-        for (const specialtyId of (Array.isArray(body.specialtyIds) ? body.specialtyIds : [])) {
+        const specialtyIds = [...new Set(z.array(z.coerce.number().int().positive()).parse(
+          Array.isArray(body.specialtyIds) ? body.specialtyIds : [],
+        ))];
+        if (specialtyIds.length > 0) {
+          const placeholders = specialtyIds.map(() => "?").join(",");
+          await transaction.execute(
+            `DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=? AND especialidade_id NOT IN (${placeholders})`,
+            [id, clinicId, ...specialtyIds],
+          );
+        } else {
+          await transaction.execute("DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=?", [id, clinicId]);
+        }
+        for (const specialtyId of specialtyIds) {
           await transaction.execute("INSERT IGNORE INTO TERAPEUTA_ESPECIALIDADE(terapeuta_id,especialidade_id,clinica_id) VALUES(?,?,?)",
-            [id, Number(specialtyId), clinicId]);
+            [id, specialtyId, clinicId]);
         }
         if (photoDataUrl) {
           const photoPath = await saveUserPhoto(therapist.usuario_id, photoDataUrl);

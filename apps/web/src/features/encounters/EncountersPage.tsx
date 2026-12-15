@@ -57,7 +57,7 @@ export function EncountersPage({ session, patientId, onOpen }: EncountersPagePro
                 </div>
                 <div className="encounter-list-main">
                   <strong>{encounter.patientName}</strong>
-                  <span>{formatDate(encounter.startsAt)} · {encounter.therapyName}</span>
+                  <span>{formatDate(encounter.startsAt)} · <button type="button" className="patient-attendance-link" onClick={() => onOpen(encounter.appointmentId)}>{encounter.therapyName}</button></span>
                   {isPatient && <span>Terapeuta: {encounter.therapistName}</span>}
                 </div>
                 <span className={`status-pill status-${encounter.appointmentStatus.toLowerCase()}`}>
