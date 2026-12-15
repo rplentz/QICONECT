@@ -113,6 +113,8 @@ h3 { margin-bottom: 8px; font-size: 1.03rem; }
 .profile-copy strong { font-size: 0.78rem; }
 .profile-copy small { color: var(--text-muted); font-size: 0.68rem; }
 .avatar { display: inline-grid; width: 33px; height: 33px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #dcebe0; color: #3d684b; font-size: 0.83rem; font-weight: 700; }
+.person-cell .avatar { position: relative; overflow: hidden; }
+.person-cell .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .avatar-large { width: 36px; height: 36px; }
 .role-chip, .soft-badge { display: inline-flex; align-items: center; padding: 6px 10px; border-radius: 999px; background: #f1f5f1; color: #607466; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
 .main-content { width: 100%; max-width: 1480px; margin: 0 auto; padding: 36px clamp(20px, 4vw, 56px) 60px; }
@@ -123,6 +125,13 @@ h3 { margin-bottom: 8px; font-size: 1.03rem; }
 .muted { color: var(--text-muted); font-size: 0.83rem; line-height: 1.55; }
 
 .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.dashboard-patient-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dashboard-patient-summary-grid .stat-card { min-width: 0; }
+.dashboard-patient-next-card .dashboard-last-encounter-link { justify-self: start; margin-top: 9px; text-align: left; }
+.dashboard-patient-therapies { display: grid; gap: 12px; }
+.dashboard-patient-therapy-list { display: flex; flex-wrap: wrap; gap: 9px; }
+.dashboard-patient-therapy-chip { padding: 8px 12px; border: 1px solid #e0e9e1; border-radius: 999px; background: #f5f8f5; color: #355744; font-size: 0.8rem; font-weight: 600; }
+.dashboard-admin-summary-grid .stat-card { min-height: 120px; padding: 18px; }
 .stat-card { display: grid; min-height: 150px; grid-template-columns: 38px 1fr; align-content: start; column-gap: 12px; padding: 21px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); box-shadow: var(--shadow); }
 .stat-icon { display: grid; width: 36px; height: 36px; grid-row: span 3; place-items: center; border-radius: 11px; background: #edf4ee; color: #52775d; font-size: 1.16rem; }
 .stat-label { align-self: center; color: #6d7a71; font-size: 0.78rem; }
@@ -138,6 +147,62 @@ h3 { margin-bottom: 8px; font-size: 1.03rem; }
 .dashboard-insights-detail-grid { display: grid; grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.7fr); gap: 12px; }
 .dashboard-average-value { color: #173d2d; font-family: Manrope, sans-serif; font-size: 2.1rem; letter-spacing: -0.05em; }
 .dashboard-insight-panel > .muted { margin: 0; font-size: 0.72rem; line-height: 1.5; }
+.dashboard-admin-overview, .dashboard-admin-directories { display: grid; gap: 14px; }
+.dashboard-admin-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dashboard-admin-metrics > * { min-height: 138px; }
+.dashboard-month-counts { display: grid; gap: 6px; margin-top: 4px; }
+.dashboard-month-counts > div { display: flex; justify-content: space-between; gap: 10px; color: #657369; font-size: 0.75rem; }
+.dashboard-month-counts strong { color: #173d2d; }
+.dashboard-admin-monthly-summary .dashboard-month-counts { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dashboard-admin-monthly-summary .dashboard-month-counts > div { display: grid; justify-items: start; gap: 2px; }
+.dashboard-admin-monthly-summary .dashboard-month-counts > div strong { font-size: 1.2rem; line-height: 1.1; }
+.dashboard-admin-directories { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.dashboard-page { --dashboard-ink: #30363b; --dashboard-mid: #5f686f; --dashboard-soft: #858d93; --dashboard-border: #dfe3e6; --dashboard-wash: #f1f3f4; --dashboard-wash-light: #f7f8f9; --dashboard-shadow: 0 8px 24px rgb(24 32 38 / 4%); }
+.dashboard-page .stat-card,
+.dashboard-page .dashboard-metric-card,
+.dashboard-page .dashboard-insight-panel,
+.dashboard-page .dashboard-admin-directories > .panel,
+.dashboard-page .dashboard-patient-therapies,
+.dashboard-page .dashboard-patient-attendances { border-color: var(--dashboard-border); background: #fff; box-shadow: var(--dashboard-shadow); }
+.dashboard-page .stat-card { border-radius: 13px; }
+.dashboard-page .stat-icon { border: 1px solid #e3e6e8; background: var(--dashboard-wash); color: var(--dashboard-mid); }
+.dashboard-page .stat-label,
+.dashboard-page .dashboard-metric-card > span { color: var(--dashboard-mid); }
+.dashboard-page .stat-card > strong,
+.dashboard-page .dashboard-metric-card strong,
+.dashboard-page .dashboard-month-counts strong,
+.dashboard-page .dashboard-average-value { color: var(--dashboard-ink); }
+.dashboard-page .dashboard-metric-card { min-height: 112px; gap: 9px; padding: 19px; border-radius: 12px; }
+.dashboard-page .dashboard-metric-card > span { font-size: .78rem; }
+.dashboard-page .dashboard-metric-card strong { font-size: 1.85rem; }
+.dashboard-page .dashboard-admin-overview { gap: 16px; }
+.dashboard-page .dashboard-admin-metrics { gap: 14px; }
+.dashboard-page .dashboard-admin-metrics > * { min-height: 116px; }
+.dashboard-page .dashboard-admin-monthly-summary { background: linear-gradient(145deg, #fff, var(--dashboard-wash-light)); }
+.dashboard-page .dashboard-admin-monthly-summary .dashboard-month-counts > div { color: var(--dashboard-mid); }
+.dashboard-page .dashboard-admin-monthly-summary .dashboard-month-counts > div + div { border-left: 1px solid var(--dashboard-border); padding-left: 12px; }
+.dashboard-page .dashboard-admin-directories { gap: 16px; }
+.dashboard-page .dashboard-admin-directories > .panel { padding: 22px; border-radius: 13px; }
+.dashboard-page .dashboard-admin-directories .panel-heading { padding-bottom: 14px; border-bottom: 1px solid var(--dashboard-border); }
+.dashboard-page .soft-badge { background: var(--dashboard-wash); color: var(--dashboard-mid); }
+.dashboard-page .dashboard-directory-row { border-color: #eaedef; }
+.dashboard-page .dashboard-directory-avatar { border: 1px solid #e0e4e7; background: #eef0f2; color: #535d64; }
+.dashboard-page .dashboard-directory-link { color: #343b40; text-decoration-color: #a8afb4; }
+.dashboard-page .dashboard-directory-link:hover { color: #11171b; }
+.dashboard-page .dashboard-directory-contact > span,
+.dashboard-page .dashboard-directory-contact > a { color: var(--dashboard-soft); }
+.dashboard-page .dashboard-patient-therapy-chip { border-color: var(--dashboard-border); background: var(--dashboard-wash-light); color: var(--dashboard-ink); }
+.dashboard-page .dashboard-patient-attendance-row { border-color: var(--dashboard-border); }
+.dashboard-page .dashboard-last-encounter-link,
+.dashboard-page .dashboard-patient-attendance-date { color: var(--dashboard-ink); }
+.dashboard-directory-list { display: grid; }
+.dashboard-directory-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #eef2ee; }
+.dashboard-directory-avatar { position: relative; display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 50%; background: #e6f0e8; color: #28523a; font-size: 0.85rem; font-weight: 800; }
+.dashboard-directory-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.dashboard-directory-contact { display: grid; min-width: 0; gap: 3px; }
+.dashboard-directory-contact > span, .dashboard-directory-contact > a { overflow: hidden; color: var(--text-muted); font-size: 0.73rem; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-directory-link { width: fit-content; padding: 0; border: 0; background: transparent; color: #24583d; font-size: 0.84rem; font-weight: 700; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dashboard-directory-link:hover { color: #173d2d; }
 .dashboard-therapy-ranking { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
 .dashboard-therapy-ranking li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 0.74rem; }
 .dashboard-ranking-position { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: #eef4ee; color: #476c50; font-size: 0.65rem; font-weight: 700; }
@@ -412,6 +477,9 @@ h3 { margin-bottom: 8px; font-size: 1.03rem; }
 .form-panel > h2 { margin-bottom: -10px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
 .form-grid-full { grid-column: 1 / -1; }
+.patient-new-photo { display: flex; align-items: center; gap: 14px; }
+.patient-new-photo label { display: grid; justify-items: start; gap: 7px; color: #56665c; font-size: 0.75rem; font-weight: 600; }
+.patient-new-photo small { color: var(--text-muted); font-weight: 400; }
 .specialty-picker { margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
 .specialty-picker legend { padding: 0 5px; color: #55655b; font-size: 0.75rem; font-weight: 700; }
 .registration-table-panel { margin-top: 18px; }
@@ -599,6 +667,7 @@ td strong { color: #35473b; }
   .sidebar { width: 220px; }
   .workspace { width: calc(100% - 220px); margin-left: 220px; }
   .dashboard-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .topbar { padding-right: 20px; padding-left: 20px; }
   .role-chip, .breadcrumb > span { display: none; }
   .patient-therapist-card { grid-template-columns: minmax(190px, 0.75fr) minmax(0, 1.25fr); }
@@ -615,6 +684,8 @@ td strong { color: #35473b; }
 
 @media (max-width: 640px) {
   .dashboard-metric-grid, .dashboard-insights-detail-grid { grid-template-columns: 1fr; }
+  .dashboard-admin-summary-grid, .dashboard-admin-metrics, .dashboard-admin-directories { grid-template-columns: 1fr; }
+  .dashboard-admin-monthly-summary .dashboard-month-counts { grid-template-columns: 1fr; }
   .dashboard-patient-attendance-row { grid-template-columns: 1fr; gap: 4px; }
   .feedback-rating-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sidebar { position: sticky; inset: auto; width: 64px; height: 100vh; align-items: center; padding: 16px 7px; }
@@ -664,6 +735,7 @@ td strong { color: #35473b; }
   .patient-selected-slot { align-items: stretch; flex-direction: column; padding: 15px; }
   .patient-selected-slot .button { width: 100%; }
   .stat-grid { gap: 9px; }
+  .dashboard-patient-summary-grid { grid-template-columns: 1fr; }
   .stat-card { min-height: 133px; grid-template-columns: 31px 1fr; gap: 8px; padding: 14px; }
   .stat-icon { width: 30px; height: 30px; }
   .stat-label { font-size: 0.69rem; }

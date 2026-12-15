@@ -34,7 +34,7 @@ export async function saveUserPhoto(userId: number, dataUrl: string): Promise<st
     throw new HttpError(400, "INVALID_PHOTO_SIZE", "A foto deve ter no máximo 5 MB.");
   }
   const contentType = getImageType(buffer);
-  if (contentType !== `image/${match[1]}`) {
+  if (!contentType) {
     throw new HttpError(400, "INVALID_PHOTO", "O conteúdo do arquivo não corresponde ao formato da imagem.");
   }
 

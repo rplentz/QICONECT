@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, type Session } from "../../lib/api.js";
 
 type Specialty = { id: string; name: string };
-type Profile = { id: string; fullName: string; email: string; cpf: string | null; professionalRegistration: string | null; formation: string | null; photoUrl: string | null };
+type Profile = { id: string; fullName: string; email: string; phone: string | null; cpf: string | null; professionalRegistration: string | null; formation: string | null; photoUrl: string | null };
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -90,6 +90,7 @@ export function TherapistProfilePage({ session }: { session: Session }) {
       <div className="form-grid">
         <label>Nome completo<input required minLength={2} maxLength={120} value={profile.fullName} onChange={(event) => setProfile({ ...profile, fullName: event.target.value })} /></label>
         <label>E-mail<input required type="email" value={profile.email} onChange={(event) => setProfile({ ...profile, email: event.target.value })} /></label>
+        <label>Telefone<MaskedInput mask="phone" value={profile.phone ?? ""} onValueChange={(value) => setProfile({ ...profile, phone: value })} /></label>
         <label>CPF<MaskedInput mask="cpf" value={profile.cpf ?? ""} onValueChange={(value) => setProfile({ ...profile, cpf: value })} /></label>
         <label>Registro profissional<input value={profile.professionalRegistration ?? ""} onChange={(event) => setProfile({ ...profile, professionalRegistration: event.target.value })} /></label>
         <label className="form-grid-full">Formação<input value={profile.formation ?? ""} onChange={(event) => setProfile({ ...profile, formation: event.target.value })} /></label>

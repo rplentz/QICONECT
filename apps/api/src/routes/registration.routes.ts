@@ -18,14 +18,22 @@ async function rows(resource: Resource, clinicId: number): Promise<Array<Record<
   const sql: Record<Resource, string> = {
     clinic: `SELECT id,nome AS name,cnpj,email,telefone AS phone,endereco AS address,
       CASE WHEN status=1 THEN 1 ELSE 0 END AS active FROM CLINICA WHERE id=${clinicId}`,
-    user: `SELECT u.id,u.nome AS fullName,u.email,p.nome AS profileName,uc.perfil_id AS profileId,
-      CASE WHEN uc.status=1 THEN 1 ELSE 0 END AS active FROM USUARIO_CLINICA uc
-      JOIN USUARIO u ON u.id=uc.usuario_id JOIN PERFIL p ON p.id=uc.perfil_id WHERE uc.clinica_id=${clinicId}`,
-    patient: `SELECT p.id,u.nome AS fullName,u.email,p.telefone AS phone,p.cpf,p.dt_nasc AS birthDate,
+    user: `SELECT u.id,u.nome AS fullName,u.email,COALESCE(NULLIF(u.telefone,''),pa.telefone) AS phone,
+      COALESCE(p.nome,CASE COALESCE(uc.perfil_id,u.perfil)
+        WHEN 1 THEN 'Administrador' WHEN 2 THEN 'Empresa' WHEN 3 THEN 'Terapeuta' WHEN 4 THEN 'Paciente' END) AS profileName,
+      COALESCE(uc.perfil_id,u.perfil) AS profileId,
+      CASE WHEN COALESCE(uc.status,1)=1 THEN 1 ELSE 0 END AS active
+      FROM USUARIO u
+      LEFT JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id AND uc.clinica_id=${clinicId}
+      LEFT JOIN PERFIL p ON p.id=uc.perfil_id
+      LEFT JOIN PACIENTE pa ON pa.usuario_id=u.id AND pa.clinica_id=${clinicId}
+      LEFT JOIN TERAPEUTA t ON t.usuario_id=u.id
+      WHERE uc.id IS NOT NULL OR pa.id IS NOT NULL OR (t.id IS NOT NULL AND uc.clinica_id=${clinicId})`,
+    patient: `SELECT p.id,u.nome AS fullName,u.email,u.telefone AS phone,p.cpf,p.dt_nasc AS birthDate,
       p.sexo AS sex,p.endereco AS address,CASE WHEN uc.status=1 THEN 1 ELSE 0 END AS active
       FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id JOIN USUARIO_CLINICA uc
       ON uc.usuario_id=u.id AND uc.clinica_id=p.clinica_id AND uc.perfil_id=4 WHERE p.clinica_id=${clinicId}`,
-    therapist: `SELECT t.id,u.nome AS fullName,u.email,t.cpf,t.registro_prof AS professionalRegistration,
+    therapist: `SELECT t.id,u.nome AS fullName,u.email,u.telefone AS phone,t.cpf,t.registro_prof AS professionalRegistration,
       t.formacao AS formation,CASE WHEN uc.status=1 THEN 1 ELSE 0 END AS active,
       GROUP_CONCAT(DISTINCT e.nome) AS specialties,GROUP_CONCAT(DISTINCT te.especialidade_id) AS specialtyIds
       FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id
@@ -286,8 +294,8 @@ registrationRouter.patch("/registrations/:resource/:id", requireAuth, requireRol
         throw new HttpError(404, "USER_NOT_FOUND", "Usuário não encontrado nesta clínica.");
       }
       await db.transaction(async (transaction) => {
-        await transaction.execute("UPDATE USUARIO SET nome=?,email=?,senha=COALESCE(?,senha),dt_atualizacao=? WHERE id=?",
-          [text(body, "fullName"), text(body, "email"), text(body, "password") || null, new Date(), id]);
+        await transaction.execute("UPDATE USUARIO SET nome=?,email=?,telefone=?,senha=COALESCE(?,senha),dt_atualizacao=? WHERE id=?",
+          [text(body, "fullName"), text(body, "email"), text(body, "phone") || null, text(body, "password") || null, new Date(), id]);
         await transaction.execute("UPDATE USUARIO_CLINICA SET perfil_id=?,status=? WHERE usuario_id=? AND clinica_id=?",
           [roleIds[text(body, "role")] ?? 1, activeStatus(active), id, clinicId]);
         if (photoDataUrl) {
@@ -309,8 +317,8 @@ registrationRouter.patch("/registrations/:resource/:id", requireAuth, requireRol
       await db.execute("UPDATE PACIENTE SET cpf=?,dt_nasc=?,telefone=?,sexo=?,endereco=? WHERE id=?",
         [text(body, "cpf") || null, text(body, "birthDate") || null, text(body, "phone") || null,
           text(body, "sex") || null, text(body, "address") || null, id]);
-      await db.execute("UPDATE USUARIO SET nome=?,email=?,dt_atualizacao=? WHERE id=?",
-        [text(body, "fullName"), text(body, "email"), new Date(), patient.usuario_id]);
+      await db.execute("UPDATE USUARIO SET nome=?,email=?,telefone=?,dt_atualizacao=? WHERE id=?",
+        [text(body, "fullName"), text(body, "email"), text(body, "phone") || null, new Date(), patient.usuario_id]);
       if (photoDataUrl) {
         const photoPath = await saveUserPhoto(patient.usuario_id, photoDataUrl);
         await db.execute("UPDATE USUARIO SET foto_caminho=?,dt_atualizacao=? WHERE id=?",
@@ -330,8 +338,8 @@ registrationRouter.patch("/registrations/:resource/:id", requireAuth, requireRol
       await db.transaction(async (transaction) => {
         await transaction.execute("UPDATE TERAPEUTA SET cpf=?,registro_prof=?,formacao=? WHERE id=?",
           [text(body, "cpf") || null, text(body, "professionalRegistration") || null, text(body, "formation") || null, id]);
-        await transaction.execute("UPDATE USUARIO SET nome=?,email=?,dt_atualizacao=? WHERE id=?",
-          [text(body, "fullName"), text(body, "email"), new Date(), therapist.usuario_id]);
+        await transaction.execute("UPDATE USUARIO SET nome=?,email=?,telefone=?,dt_atualizacao=? WHERE id=?",
+          [text(body, "fullName"), text(body, "email"), text(body, "phone") || null, new Date(), therapist.usuario_id]);
         await transaction.execute("DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=?", [id, clinicId]);
         for (const specialtyId of (Array.isArray(body.specialtyIds) ? body.specialtyIds : [])) {
           await transaction.execute("INSERT IGNORE INTO TERAPEUTA_ESPECIALIDADE(terapeuta_id,especialidade_id,clinica_id) VALUES(?,?,?)",

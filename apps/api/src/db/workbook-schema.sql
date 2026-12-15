@@ -8,7 +8,7 @@ CREATE TABLE CLINICA (
 );
 CREATE TABLE USUARIO (
   id INTEGER PRIMARY KEY, nome TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  senha TEXT NOT NULL, foto_caminho TEXT, perfil INTEGER REFERENCES PERFIL(id), dt_ult_acesso date,
+  telefone TEXT, senha TEXT NOT NULL, foto_caminho TEXT, perfil INTEGER REFERENCES PERFIL(id), dt_ult_acesso date,
   dt_registro date, dt_atualizacao date
 );
 CREATE TABLE USUARIO_CLINICA (

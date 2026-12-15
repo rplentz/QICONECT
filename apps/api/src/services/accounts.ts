@@ -11,8 +11,8 @@ export async function createClinicAccount(
   return db.transaction(async (transaction) => {
     const now = new Date();
     const result = await transaction.execute(
-      "INSERT INTO USUARIO(nome,email,senha,perfil,dt_registro,dt_atualizacao) VALUES(?,?,?,?,?,?)",
-      [input.fullName.trim(), input.email.trim().toLowerCase(), input.password, profileId[input.role], now, now],
+      "INSERT INTO USUARIO(nome,email,telefone,senha,perfil,dt_registro,dt_atualizacao) VALUES(?,?,?,?,?,?,?)",
+      [input.fullName.trim(), input.email.trim().toLowerCase(), input.phone?.trim() || null, input.password, profileId[input.role], now, now],
     );
     const userId = String(result.insertId);
     const clinicLink = await transaction.execute(

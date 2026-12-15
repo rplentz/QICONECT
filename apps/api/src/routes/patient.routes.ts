@@ -7,7 +7,7 @@ import { readUserPhoto, saveUserPhoto } from "../services/user-photos.js";
 import { HttpError } from "../utils/http-error.js";
 
 export const patientRouter = Router();
-const patientSelect = `SELECT p.id AS id,u.nome AS fullName,u.email,p.telefone AS phone,p.dt_nasc AS birthDate,p.cpf,
+const patientSelect = `SELECT p.id AS id,u.nome AS fullName,u.email,u.telefone AS phone,p.dt_nasc AS birthDate,p.cpf,
   p.endereco AS address,p.sexo AS sex,p.Signo AS zodiacSign,u.foto_caminho AS photoPath,
   (SELECT MAX(a.dt_inicio) FROM AGENDA a WHERE a.paciente_id=p.id AND a.status<>4) AS lastAppointmentAt
   FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id AND uc.clinica_id=p.clinica_id AND uc.perfil_id=4 AND uc.status=1`;
@@ -22,7 +22,7 @@ function mapPatient(row: PatientRow, includePhotoUrl: boolean) {
   return {
     ...patient,
     id: String(row.id),
-    ...(includePhotoUrl ? { photoUrl: photoPath ? `/api/v1/patients/me/photo?updatedAt=${Date.now()}` : null } : {}),
+    ...(includePhotoUrl ? { photoUrl: photoPath ? `/api/v1/patients/${row.id}/photo?updatedAt=${Date.now()}` : null } : {}),
   };
 }
 
@@ -45,10 +45,44 @@ patientRouter.get("/patients", requireAuth, async (request, response) => {
     search ? `%${search}%` : null,
     search ? `%${search}%` : null,
     search ? `%${search}%` : null,
+    search ? `%${search}%` : null,
   ];
   const rows = await db.query(`${patientSelect} WHERE p.clinica_id=?${filterSelf}${therapistFilter}
-    AND (? IS NULL OR u.nome LIKE ? OR u.email LIKE ? OR p.cpf LIKE ?) ORDER BY u.nome LIMIT 200`, params) as PatientRow[];
-  response.json({ patients: rows.map((row) => mapPatient(row, auth.role === "PATIENT")) });
+    AND (? IS NULL OR u.nome LIKE ? OR u.email LIKE ? OR u.telefone LIKE ? OR p.cpf LIKE ?) ORDER BY u.nome LIMIT 200`, params) as PatientRow[];
+  response.json({ patients: rows.map((row) => ({ ...mapPatient(row, true), photoUrl: row.photoPath ? auth.role === "PATIENT" ? `/api/v1/patients/me/photo?updatedAt=${Date.now()}` : `/api/v1/patients/${row.id}/photo?updatedAt=${Date.now()}` : null })) });
+});
+
+patientRouter.get("/patients/:patientId/photo", requireAuth, (request, _response, next) => {
+  if (request.params.patientId === "me") { next("route"); return; }
+  requireRole("THERAPIST")(request, _response, next);
+}, async (request, response, next) => {
+  try {
+    const auth = getAuth(request);
+    const patientId = z.coerce.number().int().positive().parse(request.params.patientId);
+    const patient = await db.first(`SELECT p.usuario_id AS userId,u.foto_caminho AS photoPath FROM PACIENTE p
+      JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=? AND p.clinica_id=?`, [patientId, Number(auth.clinicId)]) as { userId: number; photoPath: string | null } | undefined;
+    if (!patient) throw new HttpError(404, "PATIENT_NOT_FOUND", "Paciente não encontrado nesta clínica.");
+    if (!patient.photoPath) throw new HttpError(404, "PHOTO_NOT_FOUND", "Foto do paciente não encontrada.");
+    const photo = await readUserPhoto(patient.photoPath, Number(patient.userId));
+    response.setHeader("Content-Type", photo.contentType); response.setHeader("Cache-Control", "private, no-store"); response.setHeader("X-Content-Type-Options", "nosniff"); response.send(photo.buffer);
+  } catch (error) { next(error); }
+});
+
+patientRouter.put("/patients/:patientId/photo", requireAuth, (request, _response, next) => {
+  if (request.params.patientId === "me") { next("route"); return; }
+  requireRole("THERAPIST")(request, _response, next);
+}, async (request, response, next) => {
+  try {
+    const auth = getAuth(request);
+    const patientId = z.coerce.number().int().positive().parse(request.params.patientId);
+    const input = z.object({ dataUrl: z.string().max(7_000_000) }).parse(request.body);
+    const patient = await db.first(`SELECT p.usuario_id AS userId FROM PACIENTE p WHERE p.id=? AND p.clinica_id=?`, [patientId, Number(auth.clinicId)]) as { userId: number } | undefined;
+    if (!patient) throw new HttpError(404, "PATIENT_NOT_FOUND", "Paciente não encontrado nesta clínica.");
+    const userId = Number(patient.userId);
+    const photoPath = await saveUserPhoto(userId, input.dataUrl);
+    await db.execute("UPDATE USUARIO SET foto_caminho=?,dt_atualizacao=? WHERE id=?", [photoPath, new Date(), userId]);
+    response.json({ photoUrl: `/api/v1/patients/${patientId}/photo?updatedAt=${Date.now()}` });
+  } catch (error) { next(error); }
 });
 
 patientRouter.get("/patients/me/photo", requireAuth, requireRole("PATIENT"), async (request, response, next) => {
@@ -121,9 +155,9 @@ patientRouter.post("/patients/update-requests", requireAuth, requireRole("PATIEN
     const userId = Number(auth.userId);
     const patient = await db.first("SELECT id FROM PACIENTE WHERE usuario_id=? AND clinica_id=?", [userId, Number(auth.clinicId)]) as { id: number } | undefined;
     if (!patient) throw new HttpError(404, "PATIENT_NOT_FOUND", "Paciente não encontrado nesta clínica.");
-    if (input.fullName !== undefined || input.email !== undefined) {
-      await db.execute("UPDATE USUARIO SET nome=COALESCE(?,nome),email=COALESCE(?,email),dt_atualizacao=? WHERE id=?",
-        [input.fullName ?? null, input.email?.trim().toLowerCase() ?? null, new Date(), userId]);
+    if (input.fullName !== undefined || input.email !== undefined || input.phone !== undefined) {
+      await db.execute("UPDATE USUARIO SET nome=COALESCE(?,nome),email=COALESCE(?,email),telefone=COALESCE(?,telefone),dt_atualizacao=? WHERE id=?",
+        [input.fullName ?? null, input.email?.trim().toLowerCase() ?? null, input.phone ?? null, new Date(), userId]);
     }
     await db.execute("UPDATE PACIENTE SET telefone=COALESCE(?,telefone),dt_nasc=COALESCE(?,dt_nasc),cpf=COALESCE(?,cpf) WHERE id=?",
       [input.phone ?? null, input.birthDate ?? null, input.cpf?.replace(/\D/g, "") ?? null, patient.id]);

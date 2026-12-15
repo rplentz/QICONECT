@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { MaskedInput } from "../../lib/masked-input.js";
-import { ApiError, apiRequest, type Appointment, type Session } from "../../lib/api.js";
+import { ApiError, apiRequest, type Session } from "../../lib/api.js";
 
 interface DashboardData {
   counts: { patients: number; appointmentsToday: number };
@@ -14,10 +13,19 @@ interface DashboardData {
     averageMonths: number;
     topTherapies: Array<{ therapyId: string; therapyName: string; appointments: number }>;
   } | null;
-  appointmentsForDate: Appointment[];
-  selectedDate: string;
   lastEncounter: LastEncounter | null;
   patientAttendances: PatientAttendance[];
+  patientAttendanceCount: number;
+  patientTherapies: Array<{ therapyId: string; therapyName: string; lastAttendedAt: string }>;
+  nextPatientAppointment: { id: string; startsAt: string; therapyName: string } | null;
+  adminOverview: {
+    activeTherapists: number;
+    distinctTherapies: number;
+    diagnosisCount: number;
+    monthlyAttendances: Array<{ month: string; label: string; appointments: number }>;
+    therapists: Array<{ id: string; fullName: string; email: string; phone: string | null; photoUrl: string | null }>;
+    patients: Array<{ id: string; fullName: string; email: string; phone: string | null; photoUrl: string | null }>;
+  } | null;
   recentPatients: TherapistRecentPatient[];
 }
 
@@ -46,16 +54,6 @@ interface TherapistRecentPatient {
   therapyName: string;
 }
 
-type ProtocolSelection =
-  | { kind: "therapy"; id: string; name: string }
-  | {
-      kind: "encounter";
-      id: string;
-      attendedAt: string;
-      therapyName: string;
-      patientName?: string;
-    };
-
 function formatEncounterDate(value: string, timezone: string): string {
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "medium",
@@ -63,24 +61,11 @@ function formatEncounterDate(value: string, timezone: string): string {
   }).format(new Date(value));
 }
 
-interface TherapyProtocol {
-  id: string;
-  name: string;
-  description: string | null;
-  objective: string | null;
-  active: number;
-  steps: Array<{
-    sequence: number;
-    description: string;
-    startsAt: string | null;
-    endsAt: string | null;
-  }>;
-}
-
 interface DashboardPageProps {
   session: Session;
   onOpenPatientEncounters: (patientId: string) => void;
   onOpenEncounter: (appointmentId: string) => void;
+  onOpenRegistration: (resource: "therapist" | "patient") => void;
 }
 
 function clinicDate(timezone: string): string {
@@ -107,37 +92,25 @@ function formatAppointmentDate(value: string, timezone: string): { day: string; 
   };
 }
 
-function statusLabel(status: Appointment["status"]): string {
-  const labels: Record<Appointment["status"], string> = {
-    CONFIRMED: "Confirmado", CANCELLED: "Cancelado", RESCHEDULED: "Remarcado", WAITING: "Aguardando", IN_PROGRESS: "Em atendimento", PAID: "Pago", ACTIVE: "Ativo", INACTIVE: "Inativo", FINALIZED: "Finalizado"
-  };
-  return labels[status];
-}
-
 function errorMessage(reason: unknown): string {
   return reason instanceof ApiError || reason instanceof Error
     ? reason.message
     : "Não foi possível carregar as informações da agenda.";
 }
 
-export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounter }: DashboardPageProps) {
+export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounter, onOpenRegistration }: DashboardPageProps) {
   const [data, setData] = useState<DashboardData>();
-  const [selectedDate, setSelectedDate] = useState(() => clinicDate(session.activeClinic.timezone));
-  const [dateInput, setDateInput] = useState(selectedDate);
   const [loadingAppointments, setLoadingAppointments] = useState(true);
   const [error, setError] = useState("");
-  const [selectedProtocol, setSelectedProtocol] = useState<ProtocolSelection | null>(null);
-  const [protocols, setProtocols] = useState<TherapyProtocol[]>([]);
-  const [loadingProtocols, setLoadingProtocols] = useState(false);
-  const [protocolError, setProtocolError] = useState("");
   const isPatient = session.activeClinic.role === "PATIENT";
   const isTherapist = session.activeClinic.role === "THERAPIST";
+  const isAdmin = session.activeClinic.role === "CLINIC_ADMIN";
 
   useEffect(() => {
     let active = true;
     setLoadingAppointments(true);
     setError("");
-    apiRequest<DashboardData>(`/dashboard?date=${encodeURIComponent(selectedDate)}`)
+    apiRequest<DashboardData>(`/dashboard?date=${encodeURIComponent(clinicDate(session.activeClinic.timezone))}`)
       .then((result) => {
         if (active) setData(result);
       })
@@ -148,104 +121,12 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
         if (active) setLoadingAppointments(false);
       });
     return () => { active = false; };
-  }, [selectedDate, session.activeClinic.id]);
-
-  useEffect(() => {
-    setSelectedDate(clinicDate(session.activeClinic.timezone));
-    setSelectedProtocol(null);
   }, [session.activeClinic.id, session.activeClinic.timezone]);
-
-  useEffect(() => {
-    if (!selectedProtocol) {
-      setProtocols([]);
-      setProtocolError("");
-      return;
-    }
-
-    let active = true;
-    setLoadingProtocols(true);
-    setProtocolError("");
-    const protocolPath = selectedProtocol.kind === "encounter"
-      ? `/dashboard/encounters/${encodeURIComponent(selectedProtocol.id)}/protocols`
-      : `/dashboard/therapies/${encodeURIComponent(selectedProtocol.id)}/protocols`;
-    apiRequest<{ protocols: TherapyProtocol[] }>(
-      protocolPath,
-    )
-      .then((result) => {
-        if (active) setProtocols(result.protocols);
-      })
-      .catch((reason: unknown) => {
-        if (active) setProtocolError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (active) setLoadingProtocols(false);
-      });
-    return () => { active = false; };
-  }, [selectedProtocol?.kind, selectedProtocol?.id, session.activeClinic.id]);
-
-  function toggleTherapy(therapyId: string, therapyName: string) {
-    setSelectedProtocol((current) =>
-      current?.kind === "therapy" && current.id === therapyId
-        ? null
-        : { kind: "therapy", id: therapyId, name: therapyName },
-    );
-  }
-
-  function toggleEncounter(encounter: LastEncounter, patientName?: string) {
-    setSelectedProtocol((current) =>
-      current?.kind === "encounter" && current.id === encounter.id
-        ? null
-        : {
-            kind: "encounter",
-            id: encounter.id,
-            attendedAt: encounter.attendedAt,
-            therapyName: encounter.therapyName,
-            patientName,
-          },
-    );
-  }
-
-  function renderProtocolDetails(title: string, emptyMessage: string) {
-    return (
-      <div className="dashboard-protocols">
-        <h3>{title}</h3>
-        {loadingProtocols ? (
-          <p className="muted">Carregando protocolos...</p>
-        ) : protocolError ? (
-          <p className="alert alert-error" role="alert">{protocolError}</p>
-        ) : protocols.length === 0 ? (
-          <p className="muted">{emptyMessage}</p>
-        ) : (
-          <div className="dashboard-protocol-list">
-            {protocols.map((protocol) => (
-              <article className="dashboard-protocol-card" key={protocol.id}>
-                <div className="dashboard-protocol-title">
-                  <strong>{protocol.name}</strong>
-                  <span className={`status-pill ${protocol.active ? "status-confirmed" : "status-cancelled"}`}>
-                    {protocol.active ? "Ativo" : "Inativo"}
-                  </span>
-                </div>
-                {protocol.description && <p>{protocol.description}</p>}
-                {protocol.objective && <p><strong>Objetivo:</strong> {protocol.objective}</p>}
-                {protocol.steps.length > 0 && (
-                  <ol>
-                    {protocol.steps.map((step) => (
-                      <li key={`${protocol.id}-${step.sequence}`}>{step.description}</li>
-                    ))}
-                  </ol>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
 
   const lastEncounter = data?.lastEncounter;
 
   return (
-    <div className="page-content">
+    <div className={`page-content dashboard-page${isAdmin ? " dashboard-page-admin" : ""}`}>
       <div className="page-heading">
         <div>
           <p className="eyebrow">Visão geral</p>
@@ -254,14 +135,18 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
         </div>
       </div>
       {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <div className="stat-grid">
+      <div className={`stat-grid ${isPatient ? "dashboard-patient-summary-grid" : ""} ${isAdmin ? "dashboard-admin-summary-grid" : ""}`}>
         <article className="stat-card">
           <span className="stat-icon">◷</span>
-          <span className="stat-label">Atendimentos de hoje</span>
-          <strong>{data?.counts.appointmentsToday ?? "—"}</strong>
-          <span className="stat-footnote">Na clínica selecionada</span>
+          <span className="stat-label">{isPatient ? "Atendimentos realizados" : "Atendimentos de hoje"}</span>
+          <strong>{isPatient ? data?.patientAttendanceCount ?? "—" : data?.counts.appointmentsToday ?? "—"}</strong>
+          {!isAdmin && <span className="stat-footnote">{isPatient ? "Total de atendimentos" : "Na clínica selecionada"}</span>}
         </article>
-        <article className={`stat-card ${isTherapist ? "dashboard-patients-card" : ""}`}>
+        {isAdmin ? <article className="stat-card dashboard-admin-monthly-summary">
+          <span className="stat-icon">◷</span>
+          <span className="stat-label">Atendimentos nos últimos 3 meses</span>
+          <div className="dashboard-month-counts">{data?.adminOverview?.monthlyAttendances.map((item) => <div key={item.month}><span>{item.label}</span><strong>{item.appointments}</strong></div>)}</div>
+        </article> : <article className={`stat-card ${isTherapist ? "dashboard-patients-card" : ""}`}>
           <span className="stat-icon">{isPatient ? "◷" : "♡"}</span>
           <span className="stat-label">{isPatient ? "Último Atendimento" : "Pacientes ativos"}</span>
           {isPatient ? (
@@ -288,7 +173,6 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
                     key={patient.id}
                     type="button"
                     className="dashboard-recent-patient-link"
-                    aria-expanded={selectedProtocol?.kind === "encounter" && selectedProtocol.id === patient.encounterId}
                     onClick={() => onOpenPatientEncounters(patient.id)}
                   >
                     {patient.fullName}
@@ -298,14 +182,31 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
             ) : (
               <span className="stat-footnote">Nenhum paciente com atendimento recente</span>
             )
-          ) : (
-            <>
-              <strong>{data?.counts.patients ?? "—"}</strong>
-              <span className="stat-footnote">Acesso protegido por clínica</span>
-            </>
-          )}
-        </article>
+          ) : <strong>{data?.counts.patients ?? "—"}</strong>}
+        </article>}
+        {isPatient && <article className="stat-card dashboard-patient-next-card">
+          <span className="stat-icon">◷</span>
+          <span className="stat-label">Próximo agendamento</span>
+          {data?.nextPatientAppointment ? <>
+            <button type="button" className="dashboard-last-encounter-link" onClick={() => onOpenEncounter(data.nextPatientAppointment!.id)}>
+              {formatAppointmentDate(data.nextPatientAppointment.startsAt, session.activeClinic.timezone).full}
+            </button>
+            <span className="stat-footnote">{data.nextPatientAppointment.therapyName}</span>
+          </> : <span className="stat-footnote">Nenhum agendamento futuro</span>}
+        </article>}
       </div>
+      {isAdmin && data?.adminOverview && <section className="dashboard-admin-overview">
+        <div className="dashboard-admin-metrics">
+          <article className="dashboard-metric-card"><span>Terapeutas ativos</span><strong>{data.adminOverview.activeTherapists}</strong></article>
+          <article className="dashboard-metric-card"><span>Terapias disponíveis</span><strong>{data.adminOverview.distinctTherapies}</strong></article>
+          <article className="dashboard-metric-card"><span>Diagnósticos realizados</span><strong>{data.adminOverview.diagnosisCount}</strong></article>
+          <article className="dashboard-metric-card"><span>Pacientes ativos</span><strong>{data.counts.patients}</strong></article>
+        </div>
+      </section>}
+      {isPatient && <section className="panel dashboard-patient-therapies">
+        <div className="panel-heading"><div><h2>Terapias realizadas</h2><p className="muted">Terapias registradas nos seus atendimentos.</p></div><span className="soft-badge">{data?.patientTherapies.length ?? 0} terapias</span></div>
+        {!data && loadingAppointments ? <p className="empty-state">Carregando terapias...</p> : !data || data.patientTherapies.length === 0 ? <p className="empty-state">Nenhuma terapia realizada.</p> : <div className="dashboard-patient-therapy-list">{data.patientTherapies.map((therapy) => <span className="dashboard-patient-therapy-chip" key={therapy.therapyId}>{therapy.therapyName}</span>)}</div>}
+      </section>}
       {isPatient && (
         <section className="panel dashboard-patient-attendances">
           <div className="panel-heading">
@@ -363,95 +264,22 @@ export function DashboardPage({ session, onOpenPatientEncounters, onOpenEncounte
           </article>
         </div>
       </section>}
-      {(isPatient || isTherapist) && selectedProtocol?.kind === "encounter" && (
-        <section className="panel dashboard-last-encounter-panel">
-          <div className="panel-heading">
-            <div>
-              <h2>
-                {selectedProtocol.patientName
-                  ? `Protocolos do atendimento de ${selectedProtocol.patientName}`
-                  : "Protocolos vinculados ao último atendimento"}
-              </h2>
-              <p className="muted">
-                {formatEncounterDate(selectedProtocol.attendedAt, session.activeClinic.timezone)}
-                {" · "}{selectedProtocol.therapyName}
-              </p>
-            </div>
-          </div>
-          {renderProtocolDetails("Protocolos", "Este atendimento não possui protocolos vinculados.")}
-        </section>
-      )}
-      {!isTherapist && !isPatient && (
+      {isAdmin && data?.adminOverview && <section className="dashboard-admin-directories">
         <section className="panel">
-          <div className="panel-heading dashboard-agenda-heading">
-            <div>
-              <h2>Atendimentos por data</h2>
-              <p className="muted">Selecione uma data para consultar a agenda e os protocolos de cada terapia.</p>
-            </div>
-            <label className="dashboard-date-filter">
-              Data da agenda
-              <MaskedInput
-                mask="date"
-                value={dateInput}
-                onValueChange={(value) => {
-                  setDateInput(value);
-                  if (value.includes("-")) {
-                    setSelectedDate(value);
-                    setSelectedProtocol(null);
-                  }
-                }}
-              />
-            </label>
-          </div>
-          {loadingAppointments ? (
-            <p className="empty-state">Carregando agenda...</p>
-          ) : !data || data.appointmentsForDate.length === 0 ? (
-            <p className="empty-state">Nenhum atendimento na agenda para esta data.</p>
-          ) : (
-            <div className="appointment-list">
-              {data.appointmentsForDate.map((appointment) => {
-                const date = formatAppointmentDate(appointment.startsAt, session.activeClinic.timezone);
-                const therapyExpanded =
-                  selectedProtocol?.kind === "therapy" && selectedProtocol.id === appointment.therapyId;
-                return (
-                  <div className="dashboard-appointment-group" key={appointment.id}>
-                    <article className="appointment-row dashboard-appointment-row">
-                      <div className="appointment-date">
-                        <strong>{date.day}</strong>
-                        <span>{date.month}</span>
-                      </div>
-                      <div className="appointment-main">
-                        <button
-                          type="button"
-                          className="dashboard-therapy-button"
-                          aria-expanded={selectedProtocol?.kind === "therapy" && selectedProtocol.id === appointment.therapyId}
-                          onClick={() => toggleTherapy(appointment.therapyId, appointment.therapyName)}
-                        >
-                          {appointment.therapyName}
-                        </button>
-                        <span className="muted">Terapeuta responsável: {appointment.therapistName}</span>
-                        {session.activeClinic.role !== "PATIENT" && (
-                          <span className="muted">Paciente: {appointment.patientName}</span>
-                        )}
-                      </div>
-                      <span className="appointment-time">{date.full}</span>
-                      <span className={`status-pill status-${appointment.status.toLowerCase()}`}>{statusLabel(appointment.status)}</span>
-                    </article>
-                    {therapyExpanded && (
-                      renderProtocolDetails(
-                        `Protocolos vinculados a ${
-                          selectedProtocol?.kind === "therapy" ? selectedProtocol.name : appointment.therapyName
-                        }`,
-                        "Esta terapia não possui protocolos cadastrados.",
-                      )
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <div className="panel-heading"><div><h2>Terapeutas ativos</h2><p className="muted">Contatos e cadastros dos terapeutas da clínica.</p></div><span className="soft-badge">{data.adminOverview.therapists.length}</span></div>
+          {data.adminOverview.therapists.length === 0 ? <p className="empty-state">Nenhum terapeuta ativo.</p> : <div className="dashboard-directory-list">{data.adminOverview.therapists.map((therapist) => <article className="dashboard-directory-row" key={therapist.id}>
+            <span className="dashboard-directory-avatar"><span>{therapist.fullName.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase()}</span>{therapist.photoUrl && <img src={therapist.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</span>
+            <div className="dashboard-directory-contact"><button type="button" className="dashboard-directory-link" onClick={() => onOpenRegistration("therapist")}>{therapist.fullName}</button><span>{therapist.phone ?? "Telefone não cadastrado"}</span><a href={`mailto:${therapist.email}`}>{therapist.email}</a></div>
+          </article>)}</div>}
         </section>
-      )}
+        <section className="panel">
+          <div className="panel-heading"><div><h2>Pacientes ativos</h2><p className="muted">Contatos e cadastros dos pacientes da clínica.</p></div><span className="soft-badge">{data.adminOverview.patients.length}</span></div>
+          {data.adminOverview.patients.length === 0 ? <p className="empty-state">Nenhum paciente ativo.</p> : <div className="dashboard-directory-list">{data.adminOverview.patients.map((patient) => <article className="dashboard-directory-row" key={patient.id}>
+            <span className="dashboard-directory-avatar"><span>{patient.fullName.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase()}</span>{patient.photoUrl && <img src={patient.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</span>
+            <div className="dashboard-directory-contact"><button type="button" className="dashboard-directory-link" onClick={() => onOpenRegistration("patient")}>{patient.fullName}</button><span>{patient.phone ?? "Telefone não cadastrado"}</span><a href={`mailto:${patient.email}`}>{patient.email}</a></div>
+          </article>)}</div>}
+        </section>
+      </section>}
       <div className="notice-card">
         <span className="notice-icon">✦</span>
         <div>

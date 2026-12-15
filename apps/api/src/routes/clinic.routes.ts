@@ -54,6 +54,86 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
      [Number(auth.clinicId), patient.id],
     ) as Array<{ encounterId: number; attendedAt: string; therapyId: number; therapyName: string; appointmentId: number | null }>
     : [];
+  const patientAttendanceCount = auth.role === "PATIENT" && patient
+    ? await db.first(
+      `SELECT COUNT(*) AS count FROM ATENDIMENTO a WHERE a.paciente_id=?`,
+      [patient.id],
+    ) as { count: number }
+    : { count: 0 };
+  const patientTherapies = auth.role === "PATIENT" && patient
+    ? await db.query(
+      `SELECT t.id AS therapyId,t.nome AS therapyName,MAX(a.dt_atend) AS lastAttendedAt
+       FROM ATENDIMENTO a JOIN TERAPIA t ON t.id=a.terapia_id
+       WHERE a.paciente_id=? GROUP BY t.id,t.nome ORDER BY lastAttendedAt DESC,t.nome`,
+      [patient.id],
+    ) as Array<{ therapyId: number; therapyName: string; lastAttendedAt: string }>
+    : [];
+  const nextPatientAppointment = auth.role === "PATIENT" && patient
+    ? await db.first(
+      `SELECT a.id,a.dt_inicio AS startsAt,t.nome AS therapyName
+       FROM AGENDA a JOIN TERAPIA t ON t.id=a.terapia_id
+       WHERE a.paciente_id=? AND a.dt_inicio>? AND a.status IN (1,3,6)
+       ORDER BY a.dt_inicio LIMIT 1`,
+      [patient.id, new Date()],
+    ) as { id: number; startsAt: string; therapyName: string } | undefined
+    : undefined;
+  let adminOverview: Record<string, unknown> | null = null;
+  if (auth.role === "CLINIC_ADMIN") {
+    const userPhoneColumn = await db.first(
+      "SELECT COUNT(*) AS count FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='USUARIO' AND COLUMN_NAME='telefone'",
+    ) as { count: number };
+    const therapistPhoneExpression = Number(userPhoneColumn.count) > 0 ? "u.telefone" : "NULL";
+    const patientPhoneExpression = Number(userPhoneColumn.count) > 0 ? "u.telefone" : "p.telefone";
+    const localParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: auth.clinicTimezone, year: "numeric", month: "2-digit",
+    }).formatToParts(new Date());
+    const year = Number(localParts.find((part) => part.type === "year")?.value);
+    const month = Number(localParts.find((part) => part.type === "month")?.value);
+    const monthStartDate = new Date(Date.UTC(year, month - 3, 1));
+    const nextMonthDate = new Date(Date.UTC(year, month, 1));
+    const monthStart = `${monthStartDate.getUTCFullYear()}-${String(monthStartDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const nextMonthStart = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const monthBuckets = Array.from({ length: 3 }, (_, index) => {
+      const date = new Date(Date.UTC(year, month - 3 + index, 1));
+      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+      const label = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" }).format(date);
+      return { month: key, label: label.charAt(0).toLocaleUpperCase("pt-BR") + label.slice(1), appointments: 0 };
+    });
+    const [activeTherapistCount, distinctTherapyCount, diagnosisCount, monthlyAttendanceRows, adminTherapists, adminPatients] = await Promise.all([
+      db.first(`SELECT COUNT(DISTINCT t.id) AS count FROM TERAPEUTA t
+        JOIN USUARIO_CLINICA uc ON uc.usuario_id=t.usuario_id AND uc.clinica_id=? AND uc.perfil_id=3 AND uc.status=1`,
+        [Number(auth.clinicId)]) as Promise<{ count: number }>,
+      db.first(`SELECT COUNT(DISTINCT therapy.id) AS count FROM TERAPEUTA_ESPECIALIDADE link
+        JOIN ESPECIALIDADE specialty ON specialty.id=link.especialidade_id AND specialty.status=1
+        JOIN TERAPIA therapy ON therapy.especialidade_id=specialty.id AND therapy.status=1
+        JOIN USUARIO_CLINICA uc ON uc.clinica_id=link.clinica_id AND uc.perfil_id=3 AND uc.status=1
+        JOIN TERAPEUTA therapist ON therapist.id=link.terapeuta_id AND therapist.usuario_id=uc.usuario_id
+        WHERE link.clinica_id=?`, [Number(auth.clinicId)]) as Promise<{ count: number }>,
+      db.first(`SELECT COUNT(*) AS count FROM DIAGNOSTICO d JOIN PACIENTE p ON p.id=d.paciente_id WHERE p.clinica_id=?`,
+        [Number(auth.clinicId)]) as Promise<{ count: number }>,
+      db.query(`SELECT DATE_FORMAT(a.dt_atend,'%Y-%m') AS month,COUNT(*) AS appointments
+        FROM ATENDIMENTO a JOIN PACIENTE p ON p.id=a.paciente_id
+        WHERE p.clinica_id=? AND DATE(a.dt_atend)>=DATE(?) AND DATE(a.dt_atend)<DATE(?)
+        GROUP BY DATE_FORMAT(a.dt_atend,'%Y-%m')`, [Number(auth.clinicId), monthStart, nextMonthStart]) as Promise<Array<{ month: string; appointments: number }>>,
+      db.query(`SELECT CAST(t.id AS CHAR) AS id,u.nome AS fullName,u.email,${therapistPhoneExpression} AS phone,u.foto_caminho AS photoPath
+        FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id
+        JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id AND uc.clinica_id=? AND uc.perfil_id=3 AND uc.status=1
+        ORDER BY u.nome`, [Number(auth.clinicId)]) as Promise<Array<{ id: string; fullName: string; email: string; phone: string | null; photoPath: string | null }>>,
+      db.query(`SELECT CAST(p.id AS CHAR) AS id,u.nome AS fullName,u.email,${patientPhoneExpression} AS phone,u.foto_caminho AS photoPath
+        FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id
+        JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id AND uc.clinica_id=p.clinica_id AND uc.perfil_id=4 AND uc.status=1
+        WHERE p.clinica_id=? ORDER BY u.nome`, [Number(auth.clinicId)]) as Promise<Array<{ id: string; fullName: string; email: string; phone: string | null; photoPath: string | null }>>,
+    ]);
+    const attendanceCounts = new Map(monthlyAttendanceRows.map((row) => [row.month, Number(row.appointments)]));
+    adminOverview = {
+      activeTherapists: Number(activeTherapistCount.count),
+      distinctTherapies: Number(distinctTherapyCount.count),
+      diagnosisCount: Number(diagnosisCount.count),
+      monthlyAttendances: monthBuckets.map((bucket) => ({ ...bucket, appointments: attendanceCounts.get(bucket.month) ?? 0 })),
+      therapists: adminTherapists.map(({ photoPath, ...item }) => ({ ...item, photoUrl: photoPath ? `/api/v1/therapists/${item.id}/photo` : null })),
+      patients: adminPatients.map(({ photoPath, ...item }) => ({ ...item, photoUrl: photoPath ? `/api/v1/patients/${item.id}/photo` : null })),
+    };
+  }
   let therapistStats: Record<string, unknown> | null = null;
   if (auth.role === "THERAPIST" && therapist) {
     const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: auth.clinicTimezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -127,6 +207,12 @@ clinicRouter.get("/dashboard", requireAuth, async (request, response) => {
       appointmentId: item.appointmentId === null ? null : String(item.appointmentId),
       therapyId: String(item.therapyId),
     })),
+    patientAttendanceCount: Number(patientAttendanceCount.count),
+    patientTherapies: patientTherapies.map((item) => ({ ...item, therapyId: String(item.therapyId) })),
+    nextPatientAppointment: nextPatientAppointment
+      ? { ...nextPatientAppointment, id: String(nextPatientAppointment.id) }
+      : null,
+    adminOverview,
     recentPatients: recentPatients.map((row: any) => ({ ...row, id: String(row.id), encounterId: String(row.encounterId), therapyId: String(row.therapyId) })),
   });
 });
@@ -194,7 +280,7 @@ clinicRouter.get("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
   try {
     const auth = getAuth(request);
     const therapist = await db.first(
-      `SELECT t.id,u.nome AS fullName,u.email,t.cpf,t.registro_prof AS professionalRegistration,t.formacao AS formation,
+      `SELECT t.id,u.nome AS fullName,u.email,u.telefone AS phone,t.cpf,t.registro_prof AS professionalRegistration,t.formacao AS formation,
         u.foto_caminho AS photoPath
        FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.usuario_id=?`,
       [Number(auth.userId)],
@@ -225,6 +311,7 @@ clinicRouter.put("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
     const input = z.object({
       fullName: z.string().trim().min(2).max(120),
       email: z.string().email().max(254),
+      phone: z.string().max(30).optional(),
       cpf: z.string().max(14).optional(),
       professionalRegistration: z.string().max(100).optional(),
       formation: z.string().max(500).optional(),
@@ -233,8 +320,8 @@ clinicRouter.put("/therapist-profile", requireAuth, requireRole("THERAPIST"), as
     const therapist = await db.first("SELECT id FROM TERAPEUTA WHERE usuario_id=?", [Number(auth.userId)]) as { id: number } | undefined;
     if (!therapist) throw new HttpError(404, "THERAPIST_NOT_FOUND", "Cadastro de terapeuta não encontrado.");
     await db.transaction(async (transaction) => {
-      await transaction.execute("UPDATE USUARIO SET nome=?,email=?,dt_atualizacao=? WHERE id=?",
-        [input.fullName, input.email.trim().toLowerCase(), new Date(), Number(auth.userId)]);
+      await transaction.execute("UPDATE USUARIO SET nome=?,email=?,telefone=?,dt_atualizacao=? WHERE id=?",
+        [input.fullName, input.email.trim().toLowerCase(), input.phone || null, new Date(), Number(auth.userId)]);
       await transaction.execute("UPDATE TERAPEUTA SET cpf=?,registro_prof=?,formacao=? WHERE id=?",
         [input.cpf?.replace(/\D/g, "") || null, input.professionalRegistration || null, input.formation || null, therapist.id]);
       await transaction.execute("DELETE FROM TERAPEUTA_ESPECIALIDADE WHERE terapeuta_id=? AND clinica_id=?",
@@ -336,12 +423,12 @@ clinicRouter.put("/therapies/:therapyId", requireAuth, requireRole("THERAPIST"),
 clinicRouter.get("/therapists", requireAuth, async (request, response) => {
   const auth = getAuth(request);
   const therapists = await db.query(
-    `SELECT CAST(tr.id AS CHAR) AS id,u.nome AS fullName,u.email,tr.registro_prof AS professionalRegistration,
+    `SELECT CAST(tr.id AS CHAR) AS id,u.nome AS fullName,u.email,u.telefone AS phone,tr.registro_prof AS professionalRegistration,
        u.foto_caminho AS photoPath
      FROM TERAPEUTA tr JOIN USUARIO u ON u.id=tr.usuario_id JOIN USUARIO_CLINICA uc ON uc.usuario_id=u.id
      WHERE uc.clinica_id=? AND uc.perfil_id=3 AND uc.status=1 ORDER BY u.nome`,
     [Number(auth.clinicId)],
-  ) as Array<{ id: string; fullName: string; email: string; professionalRegistration: string | null; photoPath: string | null }>;
+  ) as Array<{ id: string; fullName: string; email: string; phone: string | null; professionalRegistration: string | null; photoPath: string | null }>;
   const therapyLinks = await db.query(
     `SELECT DISTINCT CAST(te.terapeuta_id AS CHAR) AS therapistId,CAST(t.id AS CHAR) AS therapyId
      FROM TERAPEUTA_ESPECIALIDADE te
@@ -361,6 +448,7 @@ clinicRouter.get("/therapists", requireAuth, async (request, response) => {
       id: therapist.id,
       fullName: therapist.fullName,
       email: therapist.email,
+      phone: therapist.phone,
       professionalRegistration: therapist.professionalRegistration,
       photoUrl: therapist.photoPath ? `/api/v1/therapists/${therapist.id}/photo` : null,
       therapyIds: therapyIdsByTherapist.get(therapist.id) ?? [],
@@ -397,6 +485,7 @@ clinicRouter.post("/therapists", requireAuth, requireRole("CLINIC_ADMIN"), async
       fullName: z.string().trim().min(2).max(120),
       email: z.string().email(),
       password: z.string().min(1).max(128),
+      phone: z.string().max(30).optional(),
       professionalRegistration: z.string().optional(),
       formation: z.string().optional(),
       specialtyIds: z.array(z.coerce.number()).default([]),
@@ -406,6 +495,7 @@ clinicRouter.post("/therapists", requireAuth, requireRole("CLINIC_ADMIN"), async
       clinicId: auth.clinicId,
       email: input.email,
       fullName: input.fullName,
+      phone: input.phone,
       password: input.password,
       role: "THERAPIST",
     }, async (transaction, _link, userId) => {

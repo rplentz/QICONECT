@@ -93,12 +93,14 @@ const definitions: Record<RegistrationId, ResourceDefinition> = {
     fields: [
       { name: "fullName", label: "Nome completo", type: "text", required: true },
       { name: "email", label: "E-mail", type: "email", required: true },
+      { name: "phone", label: "Telefone", type: "tel" },
       { name: "role", label: "Perfil", type: "select", optionsKey: "profiles", required: true },
       { name: "password", label: "Senha inicial / nova senha", type: "password", hint: "Mínimo de 10 caracteres. Senhas nunca são exibidas após o cadastro." },
     ],
     columns: [
       { key: "fullName", label: "Usuário" },
       { key: "email", label: "E-mail" },
+      { key: "phone", label: "Telefone" },
       { key: "profileName", label: "Perfil" },
       { key: "active", label: "Status" },
     ],
@@ -136,6 +138,7 @@ const definitions: Record<RegistrationId, ResourceDefinition> = {
     fields: [
       { name: "fullName", label: "Nome completo", type: "text", required: true },
       { name: "email", label: "E-mail", type: "email", required: true },
+      { name: "phone", label: "Telefone", type: "tel" },
       { name: "cpf", label: "CPF", type: "text" },
       { name: "professionalRegistration", label: "Registro profissional", type: "text" },
       { name: "formation", label: "Formação", type: "textarea" },
@@ -848,12 +851,12 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
         ) : (
           <div className="table-wrap">
             <table>
-              <thead><tr>{definition.columns.map((column) => <th key={column.key}>{column.label}</th>)}<th>Ações</th></tr></thead>
+              <thead><tr>{definition.columns.map((column) => <th key={column.key}>{column.label}</th>)}{!(["protocol", "diagnosis", "evolution", "encounter", "chart"] as string[]).includes(resource) && <th>Ações</th>}</tr></thead>
               <tbody>
                 {records.map((record) => (
                   <tr key={record.id}>
                     {definition.columns.map((column) => <td key={column.key}>{displayValue(record[column.key], column.key)}</td>)}
-                    <td className="registration-row-actions">
+                    {!(["protocol", "diagnosis", "evolution", "encounter", "chart"] as string[]).includes(resource) && <td className="registration-row-actions">
                       {["clinic", "user", "patient", "therapist", "specialty", "therapy"].includes(resource) && (
                         <button type="button" className="button button-secondary button-small" onClick={() => startEdit(record)}>Editar</button>
                       )}
@@ -880,7 +883,7 @@ export function RegistrationPage({ resource, session }: RegistrationPageProps) {
                               : record.active === true || record.active === 1 ? "Inativar" : "Ativar"}
                         </button>
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>

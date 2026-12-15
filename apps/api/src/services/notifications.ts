@@ -16,7 +16,7 @@ async function queueNotice(clinicId: string, recipients: Array<{ email: string; 
     for (const [channel, target] of [["EMAIL", recipient.email], ["WHATSAPP", recipient.phone ?? ""]] as const) {
       const user = channel === "EMAIL"
         ? await db.first("SELECT id FROM USUARIO WHERE LOWER(email)=LOWER(?) LIMIT 1", [target]) as { id: number } | undefined
-        : await db.first("SELECT usuario_id AS id FROM PACIENTE WHERE telefone=? LIMIT 1", [target]) as { id: number } | undefined;
+        : await db.first("SELECT id FROM USUARIO WHERE telefone=? LIMIT 1", [target]) as { id: number } | undefined;
       await db.execute(
         `INSERT INTO notifications(clinic_id,user_id,recipient,channel,event,status,details,created_at)
          VALUES(?,?,?,?,?,'NOT_CONFIGURED',?,?)`,

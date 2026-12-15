@@ -64,6 +64,11 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
     return () => URL.revokeObjectURL(previewUrl);
   }, [photoFile]);
 
+  useEffect(() => {
+    setPhotoFile(null);
+    setPhotoLoadError(false);
+  }, [selectedPatientId]);
+
   async function loadPatients(searchTerm = search) {
     const query = searchTerm ? `?search=${encodeURIComponent(searchTerm)}` : "";
     const result = await apiRequest<{ patients: Patient[] }>(`/patients${query}`);
@@ -89,7 +94,7 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
     setError("");
     setSuccess("");
     try {
-      await apiRequest("/patients", {
+      const created = await apiRequest<{ id: string }>("/patients", {
         method: "POST",
         body: JSON.stringify({
           ...form,
@@ -98,7 +103,12 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
           cpf: digitsOnly(form.cpf) || undefined,
         }),
       });
+      if (photoFile) {
+        const dataUrl = await readFileAsDataUrl(photoFile);
+        await apiRequest(`/patients/${created.id}/photo`, { method: "PUT", body: JSON.stringify({ dataUrl }) });
+      }
       setForm(emptyForm);
+      setPhotoFile(null);
       setShowForm(false);
       setSuccess("Cadastro de paciente criado.");
       await loadPatients();
@@ -136,13 +146,14 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
     setSuccess("");
     try {
       const dataUrl = await readFileAsDataUrl(photoFile);
-      const result = await apiRequest<{ photoUrl: string }>("/patients/me/photo", {
+      const photoPath = canManage && selectedPatient ? `/patients/${selectedPatient.id}/photo` : "/patients/me/photo";
+      const result = await apiRequest<{ photoUrl: string }>(photoPath, {
         method: "PUT",
         body: JSON.stringify({ dataUrl }),
       });
       setPhotoLoadError(false);
       setPatients((current) => current.map((patient, index) =>
-        index === 0 ? { ...patient, photoUrl: result.photoUrl } : patient,
+        canManage && selectedPatient ? patient.id === selectedPatient.id ? { ...patient, photoUrl: result.photoUrl } : patient : index === 0 ? { ...patient, photoUrl: result.photoUrl } : patient,
       ));
       setPhotoFile(null);
       setSuccess("Foto do cadastro atualizada.");
@@ -178,6 +189,13 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
             </div>
             <button className="button button-quiet" onClick={onClearSelection}>Voltar à lista</button>
           </div>
+          {canManage && <section className="therapist-photo-editor">
+            <div className="therapist-photo-preview"><span aria-hidden="true">{selectedPatient.fullName.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase()}</span>{(photoPreview ?? selectedPatient.photoUrl) && <img src={photoPreview ?? selectedPatient.photoUrl ?? ""} alt={`Foto de ${selectedPatient.fullName}`} onError={() => setPhotoLoadError(true)} />}</div>
+            <div><strong>Foto do paciente</strong><p className="muted">PNG, JPEG ou WebP; máximo de 5 MB.</p>{photoLoadError && <p className="field-hint">Não foi possível carregar a foto salva.</p>}
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; event.currentTarget.value = ""; setPhotoLoadError(false); if (file && file.size > 5 * 1024 * 1024) { setPhotoFile(null); setError("A foto deve ter no máximo 5 MB."); return; } if (file && !["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setPhotoFile(null); setError("Selecione uma imagem PNG, JPEG ou WebP."); return; } setPhotoFile(file); }} />
+              {photoFile && <small>{photoFile.name}</small>}<button type="button" className="button button-secondary" disabled={!photoFile || photoSaving} onClick={() => void savePatientPhoto()}>{photoSaving ? "Enviando foto..." : "Salvar foto"}</button>
+            </div>
+          </section>}
           <div className="form-grid">
             <div><span className="field-hint">E-mail</span><p>{selectedPatient.email}</p></div>
             <div><span className="field-hint">Telefone</span><p>{displayPhone(selectedPatient.phone)}</p></div>
@@ -268,6 +286,23 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
           <h2>Novo paciente</h2>
           <p className="muted">A conta será vinculada somente a esta clínica. Compartilhe a senha inicial com segurança.</p>
           <div className="form-grid">
+            <div className="patient-new-photo form-grid-full">
+              <div className="therapist-photo-preview">
+                <span aria-hidden="true">{form.fullName.split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase() || "?"}</span>
+                {photoPreview && <img src={photoPreview} alt="Prévia da foto do paciente" />}
+              </div>
+              <label>Foto do paciente (opcional)
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  event.currentTarget.value = "";
+                  setError("");
+                  if (file && file.size > 5 * 1024 * 1024) { setPhotoFile(null); setError("A foto deve ter no máximo 5 MB."); return; }
+                  if (file && !["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setPhotoFile(null); setError("Selecione uma imagem PNG, JPEG ou WebP."); return; }
+                  setPhotoFile(file);
+                }} />
+                <small>PNG, JPEG ou WebP; máximo de 5 MB.</small>
+              </label>
+            </div>
             <label>Nome completo<input required minLength={2} value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>
             <label>E-mail<input required type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
             <label>Telefone<MaskedInput mask="phone" value={form.phone} onValueChange={(value) => setForm({ ...form, phone: value })} /></label>
@@ -292,7 +327,7 @@ export function PatientsPage({ session, selectedPatientId, onSelectPatient, onCl
               <tbody>
                 {patients.map((patient) => (
                   <tr key={patient.id}>
-                    <td><button className="patient-attendance-link" onClick={() => onSelectPatient(patient.id)}><span className="person-cell"><span className="avatar">{patient.fullName.charAt(0)}</span><strong>{patient.fullName}</strong></span></button></td>
+                    <td><button className="patient-attendance-link" onClick={() => onSelectPatient(patient.id)}><span className="person-cell"><span className="avatar">{patient.fullName.charAt(0)}{patient.photoUrl && <img src={patient.photoUrl} alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />}</span><strong>{patient.fullName}</strong></span></button></td>
                     <td>{patient.email}</td><td>{displayPhone(patient.phone)}</td>
                     <td>{patient.lastAppointmentAt ? <button className="patient-attendance-link" onClick={() => onOpenEncounters(patient.id)}>{new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(patient.lastAppointmentAt))}</button> : <span className="muted">Nenhum atendimento</span>}</td>
                   </tr>

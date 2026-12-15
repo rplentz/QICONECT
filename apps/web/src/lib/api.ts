@@ -56,6 +56,7 @@ export interface Therapist {
   id: string;
   fullName: string;
   email: string;
+  phone: string | null;
   professionalRegistration: string | null;
   photoUrl: string | null;
   therapyIds?: string[];

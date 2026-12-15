@@ -251,8 +251,8 @@ appointmentRouter.post("/appointments", requireAuth, async (request, response, n
       [patient.id, therapist.id, input.therapyId, start, end],
     );
     const recipients = await db.query(
-      `SELECT u.email,p.telefone AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
-       UNION ALL SELECT u.email,NULL AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
+      `SELECT u.email,u.telefone AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
+       UNION ALL SELECT u.email,u.telefone AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
       [patient.id, therapist.id],
     ) as Array<{ email: string; phone: string | null }>;
     await queueAppointmentNotice(auth.clinicId, recipients, "APPOINTMENT_CONFIRMED", String(result.insertId));
@@ -278,7 +278,7 @@ appointmentRouter.post("/appointments/:id/cancel", requireAuth, async (request, 
     }
     await db.execute("UPDATE AGENDA SET status=4 WHERE id=?", [id]);
     const therapist = await db.first(
-      "SELECT u.email,NULL AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?",
+      "SELECT u.email,u.telefone AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?",
       [row.terapeuta_id],
     ) as { email: string; phone: null };
     await queueCancellationNotice(auth.clinicId, therapist, String(id));
@@ -310,8 +310,8 @@ appointmentRouter.post("/appointments/:id/reschedule", requireAuth, async (reque
     await ensureNoConflict(Number(auth.clinicId), old.paciente_id, old.terapeuta_id, start, end, id);
     await db.execute("UPDATE AGENDA SET dt_inicio=?,dt_fim=?,status=5 WHERE id=?", [start, end, id]);
     const recipients = await db.query(
-      `SELECT u.email,p.telefone AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
-       UNION ALL SELECT u.email,NULL AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
+      `SELECT u.email,u.telefone AS phone FROM PACIENTE p JOIN USUARIO u ON u.id=p.usuario_id WHERE p.id=?
+       UNION ALL SELECT u.email,u.telefone AS phone FROM TERAPEUTA t JOIN USUARIO u ON u.id=t.usuario_id WHERE t.id=?`,
       [old.paciente_id, old.terapeuta_id],
     ) as Array<{ email: string; phone: string | null }>;
     await queueAppointmentNotice(auth.clinicId, recipients, "APPOINTMENT_RESCHEDULED", String(id));
